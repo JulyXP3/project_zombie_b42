@@ -108,8 +108,9 @@ function UIButton:render()
 		self._mtW = tw;
 	end
 	local availW = self.width - EtherTheme.ctrlPadX * 2;
-	if tw > availW and tw > 0 then
-		local scale = availW / tw;
+	local scale = (tw > availW and tw > 0) and availW / tw or 1;
+	if self.fitTextHeight then scale = math.min(scale, (self.height - 4) / fontH); end
+	if scale < 1 then
 		getTextManager():DrawString(self.font,
 			self:getAbsoluteX() + (self.width - tw * scale) / 2,
 			self:getAbsoluteY() + (self.height - fontH * scale) / 2,

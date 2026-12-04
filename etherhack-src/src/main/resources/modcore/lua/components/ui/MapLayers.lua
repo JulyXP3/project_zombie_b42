@@ -43,10 +43,11 @@ function MapLayers.render(view, c, frame, available)
             marker(view, c, frame.localX, frame.localY, view.localPlayerColor, frame.localName, 1);
         end
     end
-    if UIMap.drawItems and EtherItemSearch ~= nil and EtherItemSearch.results ~= nil then
+    if EtherItemSearch ~= nil and EtherItemSearch.results ~= nil and EtherItemSearch.isMinimapEnabled() then
+        local showCount = EtherItemSearch.mode == "items";
         for _, item in pairs(EtherItemSearch.results) do
             local x, y = marker(view, c, item.x, item.y, ITEM_COLOR);
-            if x ~= nil and item.count > 1 then
+            if showCount and x ~= nil and item.count > 1 then
                 view:drawTextCentre(tostring(item.count), x, y + c.size + 2, 0.75, 0.75, 0.75, 1, UIFont.Small);
             end
         end

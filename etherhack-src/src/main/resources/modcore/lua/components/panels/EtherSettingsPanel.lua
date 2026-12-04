@@ -129,6 +129,7 @@ function EtherSettingsPanel:build()
                     -- Lua 侧镜像 flag 置空: 菜单重建后 ensureDrawFlags 从 Java 缺省重初始化
                     UIMap.drawZombies = nil; UIMap.drawVehicles = nil; UIMap.drawAllPlayers = nil;
                     UIMap.drawLocalPlayer = nil; UIMap.drawItems = nil; UIMap.drawItemEsp = nil;
+                    EtherItemSearch.resetTrackingSession();
                     EtherMain.accentColor = {
                         r = getAccentUIColor():getR(),
                         g = getAccentUIColor():getG(),

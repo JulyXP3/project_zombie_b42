@@ -18,4 +18,7 @@ public interface ItemScanWorld {
     boolean isBag(Object item); Object bag(Object item);
     List<?> vehicles(); int partCount(Object vehicle); Object part(Object vehicle,int index); Object partContainer(Object part);
     void retainWindow(ItemScanWindow window); void clear();
+    default boolean furnitureAllowed(){return false;}
+    default String furnitureSprite(Object object){return null;}
+    default FurnitureCatalog.Match furniture(String sprite){return null;}
 }

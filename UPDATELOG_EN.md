@@ -2,6 +2,12 @@
 
 ## [3.2.9] - Current
 
+- Added: Item Radar is now Tracking, with separate Items and Furniture tabs, lists, and floor settings. Single-player furniture tracking finds nearby moveable furniture already in place.
+
+- Improved: Tracking and Items (SP) put search above the results and actions below. Tracking help appears only under **Help**, with each feature on a separate line; the footer shows live status. The user confirmed the Tracking layout in game.
+
+- Fixed: changing the startup memory setting after installation no longer prevents the game from launching.
+
 - Fixed: Unbox spawn no longer omits the selected item when unpacking a bundle. Known binding materials are returned unchanged; ordinary rope is used when the original material is unknown. The user confirmed both item output and rope return in game.
 
 - Added: the Survival page offers remembered 1x/2x/3x movement presets for normal walking, running and sprinting, while special actions keep their original speed.

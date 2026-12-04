@@ -184,6 +184,8 @@ public class CoreAPI {
     public String animalSpeciesFilter = "";
     /** 多选追踪清单 (2026-11-12): 分号分隔的物品全名, 只存选择, 不统计数量。 */
     public String watchlist = "";
+    public String furnitureWatchlist = "";
+    public int furnitureScanLayerMode = 2;
     /** 多选集合解析缓存 (逐帧渲染路径; 键 = 参与切分的原串)。 */
     private String animalSpeciesSetKey;
     private java.util.HashSet<String> animalSpeciesSet;
@@ -316,6 +318,8 @@ public class CoreAPI {
             {"watchlist", "k87"},
             {"itemScanLayerMode", "k88"},
             {"movementSpeedMultiplier", "k89"},
+            {"furnitureWatchlist", "k90"},
+            {"furnitureScanLayerMode", "k91"},
         };
         for (String[] e : m) {
             CONFIG_KEY_CODES.put(e[0], e[1]);
@@ -408,6 +412,8 @@ public class CoreAPI {
         var3.setProperty("animalSpeciesFilter", this.animalSpeciesFilter == null ? "" : this.animalSpeciesFilter);
         var3.setProperty("isAnimalSpeciesAll", Boolean.toString(this.isAnimalSpeciesAll));
         var3.setProperty("watchlist", this.watchlist == null ? "" : this.watchlist);
+        var3.setProperty("furnitureWatchlist", this.furnitureWatchlist);
+        var3.setProperty("furnitureScanLayerMode", Integer.toString(this.furnitureScanLayerMode));
         var3.setProperty("isVisualEnable360Vision", Boolean.toString(this.isVisualEnable360Vision));
         var3.setProperty("isMapDrawLocalPlayer", Boolean.toString(this.isMapDrawLocalPlayer));
         var3.setProperty("isMapDrawAllPlayers", Boolean.toString(this.isMapDrawAllPlayers));
@@ -555,6 +561,9 @@ public class CoreAPI {
         }
         this.isVisualEnable360Vision = ConfigUtils.getBooleanFromConfig(var3, "isVisualEnable360Vision", true);
         this.watchlist = CoreAPI.normalizeWatchlist(ConfigUtils.getStringFromConfig(var3, "watchlist", ""));
+        this.furnitureWatchlist = CoreAPI.normalizeWatchlist(ConfigUtils.getStringFromConfig(var3, "furnitureWatchlist", ""));
+        int furnitureLayer = ConfigUtils.getIntFromConfig(var3, "furnitureScanLayerMode", 2);
+        this.furnitureScanLayerMode = furnitureLayer >= 0 && furnitureLayer <= 2 ? furnitureLayer : 2;
         this.isMapDrawLocalPlayer = ConfigUtils.getBooleanFromConfig(var3, "isMapDrawLocalPlayer", true);
         this.isMapDrawAllPlayers = ConfigUtils.getBooleanFromConfig(var3, "isMapDrawAllPlayers", false);
         this.isMapDrawVehicles = ConfigUtils.getBooleanFromConfig(var3, "isMapDrawVehicles", false);

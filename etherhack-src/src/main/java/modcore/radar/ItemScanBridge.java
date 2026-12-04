@@ -31,6 +31,9 @@ public final class ItemScanBridge {
         return begin(targets,mode,radius,dirty,patrolCells,ItemScanRuntime.LAYER_ALL);
     }
     public double begin(KahluaTable targets,String mode,int radius,KahluaTable dirty,int patrolCells,int layerMode){
+        return begin(targets,mode,radius,dirty,patrolCells,layerMode,ItemScanRuntime.Source.ITEMS);
+    }
+    public double begin(KahluaTable targets,String mode,int radius,KahluaTable dirty,int patrolCells,int layerMode,ItemScanRuntime.Source source){
         long before=clock.getAsLong();setupError=null;
         try{
             Set<String> selected=new HashSet<>();
@@ -42,7 +45,7 @@ public final class ItemScanBridge {
             var parsed=ItemScanRuntime.Mode.valueOf(Objects.requireNonNull(mode).toUpperCase(Locale.ROOT));
             Iterable<Pos> pending=dirty==null?List.of():dirtyPositions(dirty);
             argumentPrepare=Math.max(0,clock.getAsLong()-before);
-            current=runtime.begin(selected,parsed,radius,pending,patrolCells,layerMode);return current;
+            current=runtime.begin(selected,parsed,radius,pending,patrolCells,layerMode,source);return current;
         }catch(RuntimeException ex){runtime.cancel();setupError=ex.toString();current=0;return 0;}
     }
     public KahluaTable step(double id,double budgetMs){

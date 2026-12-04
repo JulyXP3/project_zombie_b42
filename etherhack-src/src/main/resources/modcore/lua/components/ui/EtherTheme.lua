@@ -144,6 +144,22 @@ function EtherTheme.wrapText(text, maxW, font)
     return lines;
 end
 
+function EtherTheme.drawCenteredNotice(panel, text)
+    local width = panel.width;
+    local font = UIFont.Large;
+    local lineHeight = getTextManager():getFontHeight(font);
+    local layout = panel.noticeLayout;
+    if layout == nil or layout.text ~= text or layout.width ~= width or layout.lineHeight ~= lineHeight then
+        layout = { text = text, width = width, lineHeight = lineHeight,
+            lines = EtherTheme.wrapText(text, width - 32, font) };
+        panel.noticeLayout = layout;
+    end
+    local top = (panel.height - #layout.lines * lineHeight) / 2;
+    for i, line in ipairs(layout.lines) do
+        panel:drawTextCentre(line, width / 2, top + (i - 1) * lineHeight, 1, 1, 1, 1, font);
+    end
+end
+
 --*********************************************************
 --* 缩放绘制一行说明文字 (drawHintText) 与其宽度测量 (hintWidth)。
 --*

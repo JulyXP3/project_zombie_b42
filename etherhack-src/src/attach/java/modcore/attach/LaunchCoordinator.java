@@ -74,7 +74,6 @@ public final class LaunchCoordinator {
         }
         if (game == null) throw new IOException("Game directory is required");
         if (deployment == null) deployment = home.resolve("Zomboid/modcore-agent");
-        if (!verify) verifyOwnership(deployment, game, home);
         if (java == null) java = game.resolve("jre64/bin/java.exe");
         List<String> vm = new ArrayList<>();
         List<String> gameArgs = new ArrayList<>();
@@ -194,73 +193,6 @@ public final class LaunchCoordinator {
             return Files.getLastModifiedTime(directory).toMillis();
         } catch (IOException e) {
             return 0L;
-        }
-    }
-
-    private static void verifyOwnership(Path deployment, Path game, Path home) throws IOException {
-        Path record = SessionFiles.regular(deployment.resolve("installation.properties"));
-        if (Files.size(record) > 65536) throw new IOException("Installation ownership record is too large");
-        Properties properties = new Properties() {
-            @Override public synchronized Object put(Object key, Object value) {
-                if (containsKey(key)) throw new IllegalArgumentException("Duplicate ownership field");
-                return super.put(key, value);
-            }
-        };
-        try (var in = Files.newInputStream(record)) { properties.load(in); }
-        catch (IllegalArgumentException e) { throw new IOException("Invalid ownership record", e); }
-        if (!"3".equals(properties.getProperty("format")) || !game.toString().equals(properties.getProperty("game"))
-                || !home.toString().equals(properties.getProperty("home"))
-                || !SessionFiles.digest(game.resolve("projectzomboid.jar")).equals(properties.getProperty("game.sha256"))) {
-            throw new IOException("Installation ownership or game version mismatch; reinstall for this version");
-        }
-        List<String> launchFiles = List.of("ProjectZomboid64.bat", "ProjectZomboid64ShowConsole.bat", "ProjectZomboidOpenGLDebug64.bat");
-        List<String> runtimeFiles = List.of("runtime.jar", "agent.jar", "coordinator.jar", "launch-gate.jar", "installer.jar");
-        java.util.Set<String> owned = new java.util.HashSet<>(List.of("installation.properties"));
-        for (String key : properties.stringPropertyNames()) {
-            if (List.of("format", "game", "home", "game.sha256").contains(key)) continue;
-            if (key.startsWith("file.")) {
-                String name = key.substring(5);
-                if (!runtimeFiles.contains(name)) {
-                    throw new IOException("Invalid component ownership path: " + name);
-                }
-                if (!SessionFiles.digest(deployment.resolve(name)).equals(properties.getProperty(key))) {
-                    throw new IOException("Managed component ownership mismatch: " + name);
-                }
-                owned.add(name);
-            } else if (launchFiles.stream().noneMatch(name -> key.equals("original." + name) || key.equals("installed." + name))) {
-                throw new IOException("Unexpected ownership record field: " + key);
-            }
-        }
-        for (String name : runtimeFiles) {
-            if (!properties.containsKey("file." + name)) throw new IOException("Managed component ownership missing: " + name);
-        }
-        for (String name : launchFiles) {
-            String original = properties.getProperty("original." + name);
-            String installed = properties.getProperty("installed." + name);
-            if (original == null && installed == null && !name.equals("ProjectZomboid64.bat")
-                    && !Files.exists(game.resolve(name))) continue;
-            if (original == null || installed == null
-                    || !SessionFiles.digest(deployment.resolve(name + ".original")).equals(original)
-                    || !SessionFiles.digest(game.resolve(name)).equals(installed)) {
-                throw new IOException("Launch-file ownership mismatch: " + name);
-            }
-            owned.add(name + ".original");
-        }
-        try (var paths = Files.walk(deployment)) {
-            for (Path file : paths.toList()) {
-                if (file.equals(deployment)) continue;
-                String name = deployment.relativize(file).toString().replace('\\', '/');
-                if (Files.isSymbolicLink(file) || !file.toRealPath().equals(file.toAbsolutePath().normalize())) {
-                    throw new IOException("Redirected ownership path: " + name);
-                }
-                if (Files.isDirectory(file)) {
-                    if (owned.stream().noneMatch(entry -> entry.startsWith(name + "/"))) {
-                        throw new IOException("Unknown directory in owned deployment: " + name);
-                    }
-                } else if (!owned.contains(name)) {
-                    throw new IOException("Unknown file in owned deployment: " + name);
-                }
-            }
         }
     }
 

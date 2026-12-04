@@ -1,5 +1,6 @@
 package modcore;
 
+import modcore.radar.FurnitureCatalog;
 import modcore.radar.ItemScanWorld;
 import modcore.radar.ItemScanWindow;
 import modcore.radar.ItemScanCoverage;
@@ -24,7 +25,13 @@ final class ItemScanFakeWorld implements ItemScanWorld {
     final Map<Long,Column> columns=new LinkedHashMap<>();
     final List<Node> vehicles=new ArrayList<>();
     final Map<Pos,Integer> squareReads=new LinkedHashMap<>();
-    int typeReads,bodyChecks;
+    final Map<String,FurnitureCatalog.Match> furniture=new LinkedHashMap<>();
+    boolean localFurniture=true;
+    int typeReads,bodyChecks,containerReads,vehicleLists;
+    public boolean furnitureAllowed(){return localFurniture;}
+    public String furnitureSprite(Object o){return ((Node)o).kind.equals("object")?((Node)o).full:null;}
+    public FurnitureCatalog.Match furniture(String id){return furniture.get(id);}
+    static Node fixture(String id,double x,double y,double z){var n=object(x,y,z);n.full=id;return n;}
     ItemScanFakeWorld(){columns.put(ItemScanCoverage.columnKey(12,12),new Column(ItemScanCoverage.mask(0,0),1));}
     Node putSquare(int x,int y,int z){var n=new Node("square",x,y,z);squares.put(new Pos(x,y,z),n);return n;}
     static Node item(String full){var n=new Node("item",0,0,0);n.full=full;n.name=full.substring(full.lastIndexOf('.')+1);return n;}
@@ -45,7 +52,7 @@ final class ItemScanFakeWorld implements ItemScanWorld {
     public List<?> moving(Object n){return ((Node)n).moving;}
     public boolean isCorpse(Object n){bodyChecks++;return ((Node)n).kind.equals("corpse");}
     public Object corpseContainer(Object n){if(!((Node)n).kind.equals("corpse"))throw new IllegalStateException("not a corpse");return ((Node)n).inventory;}
-    public int containerCount(Object n){return ((Node)n).containers.size();}
+    public int containerCount(Object n){containerReads++;return ((Node)n).containers.size();}
     public Object container(Object n,int index){return ((Node)n).containers.get(index);}
     public Object floorItem(Object n){return ((Node)n).item;}
     public List<?> items(Object n){return ((Node)n).items;}
@@ -54,7 +61,7 @@ final class ItemScanFakeWorld implements ItemScanWorld {
     public String name(Object n){return ((Node)n).name;}
     public boolean isBag(Object n){return ((Node)n).inventory!=null;}
     public Object bag(Object n){return ((Node)n).inventory;}
-    public List<?> vehicles(){return vehicles;}
+    public List<?> vehicles(){vehicleLists++;return vehicles;}
     public int partCount(Object n){return ((Node)n).parts.size();}
     public Object part(Object n,int index){return ((Node)n).parts.get(index);}
     public Object partContainer(Object n){return ((Node)n).inventory;}

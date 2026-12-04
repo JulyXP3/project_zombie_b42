@@ -19,6 +19,8 @@ final class ItemScanLuaWorld implements ItemScanWorld {
         var source=new ItemScanLuaWorld(lua);
         var bridge=new ItemScanBridge(source,()->((Number)source.global("getTimestampMs")).longValue()*1_000_000L,()->J2SEPlatform.getInstance().newTable());
         lua.environment.rawset("itemScanBegin",(JavaFunction)(f,n)->f.push(bridge.begin((KahluaTable)f.get(0),(String)f.get(1),((Number)f.get(2)).intValue(),(KahluaTable)f.get(3),((Number)f.get(4)).intValue(),n>5?((Number)f.get(5)).intValue():0)));
+        lua.environment.rawset("furnitureTrackingAvailable",(JavaFunction)(f,n)->f.push(source.furnitureAllowed()));
+        lua.environment.rawset("furnitureScanBegin",(JavaFunction)(f,n)->f.push(bridge.begin((KahluaTable)f.get(0),(String)f.get(1),((Number)f.get(2)).intValue(),(KahluaTable)f.get(3),((Number)f.get(4)).intValue(),((Number)f.get(5)).intValue(),modcore.radar.ItemScanRuntime.Source.FURNITURE)));
         lua.environment.rawset("itemScanStep",(JavaFunction)(f,n)->f.push(bridge.step(((Number)f.get(0)).doubleValue(),((Number)f.get(1)).doubleValue())));
         lua.environment.rawset("itemScanCancel",(JavaFunction)(f,n)->{bridge.cancel();return 0;});
     }
@@ -56,6 +58,12 @@ final class ItemScanLuaWorld implements ItemScanWorld {
     public Object floorItem(Object o){return invoke(o,"getItem");} public List<?> items(Object c){return view(invoke(c,"getItems"));}
     public String fullType(Object i){return (String)invoke(i,"getFullType");} public String shortType(Object i){return (String)invoke(i,"getType");}
     public String name(Object i){return (String)invoke(i,"getDisplayName");} public boolean isBag(Object i){return Boolean.TRUE.equals(invoke(i,"IsInventoryContainer"));}
+    public boolean furnitureAllowed(){return !Boolean.TRUE.equals(global("isMultiplayer"));}
+    public String furnitureSprite(Object o){return (String)((KahluaTable)o).rawget("sprite");}
+    public modcore.radar.FurnitureCatalog.Match furniture(String id){
+        if (!(lua.environment.rawget("furnitureMetadata") instanceof KahluaTable data) || !(data.rawget(id) instanceof KahluaTable row)) return null;
+        return new modcore.radar.FurnitureCatalog.Match((String)row.rawget("full"),(String)row.rawget("name"),null,List.of());
+    }
     public Object bag(Object i){return invoke(i,"getInventory");} public List<?> vehicles(){return view(invoke(cell(),"getVehicles"));}
     public int partCount(Object v){return ((Number)invoke(v,"getPartCount")).intValue();} public Object part(Object v,int i){return invoke(v,"getPartByIndex",(double)i);}
     public Object partContainer(Object p){return invoke(p,"getItemContainer");}

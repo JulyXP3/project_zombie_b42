@@ -33,8 +33,7 @@ function UIMovableMiniMap:createChildren()
     for _, d in ipairs(defs) do
         local b = ISButton:new(bx, 20, 48, 18, getTranslate(d[1]), self, function(self, button)
             if button.toggleKey == "drawItems" then
-                -- 物品按钮只管小地图标记; ESP 画线在 ESP 页/雷达页独立开关
-                EtherItemSearch.setMinimapEnabled(not UIMap.drawItems);
+                EtherItemSearch.setMinimapEnabled(not EtherItemSearch.isMinimapEnabled());
                 return
             end
             UIMap[button.toggleKey] = not UIMap[button.toggleKey];
@@ -101,7 +100,15 @@ function UIMovableMiniMap:render()
 
     if self.toggleButtons ~= nil then
         for _, b in ipairs(self.toggleButtons) do
-            b.textColor = UIMap[b.toggleKey] and TOGGLE_COLOR_ON or TOGGLE_COLOR_OFF
+            local on = UIMap[b.toggleKey];
+            if b.toggleKey == "drawItems" then
+                on = EtherItemSearch.isMinimapEnabled();
+                if b.trackingMode ~= EtherItemSearch.mode then
+                    b.trackingMode = EtherItemSearch.mode;
+                    b.tooltip = getTranslate(b.trackingMode == "furniture" and "UI_Tracking_MapFurniture" or "UI_Map_DrawItems");
+                end
+            end
+            b.textColor = on and TOGGLE_COLOR_ON or TOGGLE_COLOR_OFF;
         end
     end
 

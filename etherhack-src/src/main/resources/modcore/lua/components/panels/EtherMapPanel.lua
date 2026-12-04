@@ -23,6 +23,10 @@ EtherMapPanel = EtherFormPanel:derive("EtherMapPanel");
 --* flag 用于每帧把复选框状态同步回 UIMap (小地图/地图页可能各自改动它)
 --*********************************************************
 local function drawToggles()
+    local tm = getTextManager();
+    local itemsW = tm:MeasureStringX(UIFont.Small, getTranslate("UI_Map_DrawItems"));
+    local furnitureW = tm:MeasureStringX(UIFont.Small, getTranslate("UI_Tracking_MapFurniture"));
+    local trackingKey = itemsW >= furnitureW and "UI_Map_DrawItems" or "UI_Tracking_MapFurniture";
     return {
         {
             key = "UI_Map_DrawLocalPlayer", flag = "drawLocalPlayer",
@@ -57,12 +61,9 @@ local function drawToggles()
             end,
         },
         {
-            key = "UI_Map_DrawItems", flag = "drawItems",
-            get = function() return UIMap.drawItems; end,
-            on = function(isChecked)
-                -- 与小地图「物品」按钮同一落点: 只管小地图标记 (ESP 画线独立开关)
-                EtherItemSearch.setMinimapEnabled(isChecked);
-            end,
+            key = trackingKey, flag = "drawItems",
+            get = function() return EtherItemSearch.isMinimapEnabled(); end,
+            on = function(isChecked) EtherItemSearch.setMinimapEnabled(isChecked); end,
         },
     };
 end
@@ -135,7 +136,17 @@ end
 function EtherMapPanel:render()
     if self.mapCheckboxes ~= nil then
         for _, cb in ipairs(self.mapCheckboxes) do
-            cb:setCheked(UIMap[cb.mapFlag] == true)
+            if cb.mapFlag == "drawItems" then
+                cb:setCheked(EtherItemSearch.isMinimapEnabled());
+                local key = EtherItemSearch.mode == "furniture" and "UI_Tracking_MapFurniture" or "UI_Map_DrawItems";
+                if cb.trackingKey ~= key then
+                    cb.trackingKey = key;
+                    cb.title = getTranslate(key);
+                    cb.titleLines = EtherTheme.wrapText(cb.title, self:_cellContentW() - 52, UIFont.Small);
+                end
+            else
+                cb:setCheked(UIMap[cb.mapFlag] == true);
+            end
         end
     end
 

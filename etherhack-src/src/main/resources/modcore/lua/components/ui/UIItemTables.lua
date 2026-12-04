@@ -14,6 +14,10 @@ local fontHeightSmall = getTextManager():getFontHeight(UIFont.Small)
 --*********************************************************
 function UIItemTables:prerender()
     ISPanel.prerender(self);
+    local searchBox = self.searchBox;
+    if searchBox ~= nil then
+        EtherTheme.drawTileBox(self, searchBox.x, searchBox.y, searchBox.w, searchBox.h, false, 8);
+    end
     if self.ctrlBox ~= nil then
         local b = self.ctrlBox;
         -- 实底 + 切角描边: 控制块成为独立"模块", 与上方列表明确分层不贴边
@@ -54,7 +58,7 @@ function UIItemTables:createChildren()
 
     -- 统一排版参数 (与其它面板同一套): 外边距 / 盒内边距 / 控件高 / 间距
     local tm = getTextManager();
-    local PAD = 12;
+    local PAD = 16;
     local IP = 10;
     local GAP = EtherTheme.ctrlGap;
     local ctrlH = EtherTheme.ctrlH;
@@ -63,17 +67,6 @@ function UIItemTables:createChildren()
     local innerX = PAD + IP;
     local innerW = boxW - IP * 2;
 
-    -- ================= 底部控制块 (结果计数行 + 按钮行 + 过滤行) =================
-    -- 必须单趟算完: 先把所有会影响块高的分支(地图按钮是否换行 / 过滤行是否拆两行)
-    -- 全部测量出来, 再推导 blockY、各行 Y 和列表高度。
-    --
-    -- 反例(曾经的写法, 导致过滤行掉到面板背景外面):
-    --   先按最小高度定下 blockY 和 rowTotalY/rowBtnY/rowFilterY 以及列表高度,
-    --   之后在分支里 "blockH = blockH + ctrlH + GAP; blockY = H - PAD - blockH"。
-    --   盒子顶边往上长了, 但里面各行仍在旧坐标 —— 内容整体溢出盒底 ctrlH + GAP。
-    --   同一个分支还只重置了 bx 而没有推进按钮行 Y, 地图按钮直接叠在 Give x1 下面。
-
-    -- 1) 四个"给物品"按钮等宽(取最宽文案), 且四个按钮 + 三个间隔必须装进 innerW
     local specs = {
         { key = "UI_ItemCreator_Button_AddItemX1", n = 1 },
         { key = "UI_ItemCreator_Button_AddItemX2", n = 2 },
@@ -87,14 +80,7 @@ function UIItemTables:createChildren()
     local giveW = UIButton.measureGroupWidth(giveTitles);
     local maxGiveW = math.floor((innerW - GAP * (#specs - 1)) / #specs);
     if giveW > maxGiveW then giveW = maxGiveW; end
-    local giveRowW = giveW * #specs + GAP * (#specs - 1);
 
-    -- 2) 过滤区排布。三种形态, 必须在算块高之前定下来:
-    --      同排     : 名称 + ID 挤在一行
-    --      各占一行 : 每个过滤器一行, 标签在左输入框在右
-    --      标签上置 : 标签太宽(长翻译)时标签独占一行, 输入框在下一行占满宽度
-    --    关键: 任何情况下都不能用"最小宽度"去硬撑输入框 —— 标签已经把起点推到右边,
-    --    再给个 60 的下限就会直接冲出盒子右缘 (test_overflow.py 会抓到)。
     local nameT = getTranslate("UI_ItemCreator_Title_FilterByName");
     local idT = getTranslate("UI_ItemCreator_Title_FilterById");
     local nlW = tm:MeasureStringX(UIFont.Small, nameT);
@@ -104,8 +90,7 @@ function UIItemTables:createChildren()
     local sideBySide = pairEntW >= 90;
     local nameStacked, idStacked = false, false;
     local nameEntW, idEntW = pairEntW, pairEntW;
-    local filterCtrlRows = 1;      -- 过滤区占用的输入框行数
-    local filterLabelRows = 0;     -- 额外的纯标签行数
+    local filterCtrlRows, filterLabelRows = 1, 0;
     if not sideBySide then
         filterCtrlRows = 2;
         nameEntW = innerW - nlW - GAP;
@@ -120,31 +105,20 @@ function UIItemTables:createChildren()
         end
     end
 
-    -- 3) 分支全部确定后才能定块高与块顶
-    -- 过滤输入框行按 entryH 留位 (UITextBox2 最小渲染高, 见 EtherTheme;
-    -- 按 ctrlH 留位时游戏会把框撑高 10px, 实机表现即"输入框冲出控制块")
-    local blockH = IP + fhS + GAP + ctrlH;                   -- 计数行 + 给物品按钮行
-    for _ = 1, filterCtrlRows do
-        blockH = blockH + GAP + EtherTheme.entryH;           -- 过滤输入框行
-    end
-    blockH = blockH + filterLabelRows * (fhS + GAP);         -- 上置的标签行
-    blockH = blockH + IP;
+    local searchH = IP * 2 + filterCtrlRows * EtherTheme.entryH + (filterCtrlRows - 1) * GAP
+        + filterLabelRows * (fhS + GAP);
+    local rowFilterY = PAD + IP;
+    self.searchBox = { x = PAD, y = PAD, w = boxW, h = searchH };
+
+    local blockH = IP * 2 + ctrlH + GAP + fhS;
     local blockY = self.height - PAD - blockH;
     self.ctrlBox = { x = PAD, y = blockY, w = boxW, h = blockH };
-
-    local rowTotalY  = blockY + IP;
-    local rowBtnY    = rowTotalY + fhS + GAP;
-    local rowFilterY = rowBtnY + ctrlH + GAP;
+    local rowBtnY = blockY + IP;
     self.totalTextX = innerX;
-    self.totalTextY = rowTotalY;
+    self.totalTextY = rowBtnY + ctrlH + GAP;
 
-    -- ================= 列表 (填满顶部到控制块之间) =================
-    -- 耕种-播种同款列表: 无列头带 (不 addColumn), 行内 图标+名称;
-    -- 底部与控制块保持 44px 分离带, 矮窗口压缩列表绝不反撑
-    local listY = PAD + 4;
-    -- 与控制块 44px 分离带 (实机仍显贴边, 加大); 矮窗口压缩列表绝不反撑
-    local listH = blockY - 44 - listY;
-    if listH < 40 then listH = 40; end
+    local listY = PAD + searchH + GAP;
+    local listH = math.max(1, blockY - GAP - listY);
 
     self.datas = EtherFastList:new(PAD, listY, boxW, listH);
     self.datas:initialise();
@@ -173,6 +147,7 @@ function UIItemTables:createChildren()
             function()
                 spawnSelected(n);
             end, giveW);
+        btn.fitTextHeight = true;
         btn:initialise();
         btn:instantiate();
         btn:setAnchorLeft(true);

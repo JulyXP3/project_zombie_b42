@@ -23,6 +23,7 @@ import java.util.function.Supplier;
 /** Single-owner world reads, scalar COW changes and complete-result construction share one budget. */
 public final class ItemScanRuntime {
     public enum Mode { FULL,MOVE,DIRTY,PATROL }
+    public enum Source { ITEMS,FURNITURE }
     public enum State { IDLE,RUNNING,READY,CANCELLED,ERROR,TIMEOUT }
     public enum Phase { COVERAGE,COPY,PRUNE,SQUARES,VEHICLES,DELTA,EXPORT,DONE }
     public interface ResultSink {void append(Hit hit);Object seal();}
@@ -40,6 +41,7 @@ public final class ItemScanRuntime {
     private ItemScanIndex committed=new ItemScanIndex();
     private ItemScanCoverage coverage;
     private Set<String> committedTargets=Set.of();
+    private Source committedSource;
     private Object ownerPlayer,ownerCell;
     private Thread ownerThread;
     private PatrolCursor patrol;
@@ -57,25 +59,29 @@ public final class ItemScanRuntime {
         return begin(targets,mode,radius,dirty,patrolCells,LAYER_ALL);
     }
     public long begin(Set<String> targets,Mode mode,int radius,Iterable<Pos> dirty,int patrolCells,int layerMode){
+        return begin(targets,mode,radius,dirty,patrolCells,layerMode,Source.ITEMS);
+    }
+    public long begin(Set<String> targets,Mode mode,int radius,Iterable<Pos> dirty,int patrolCells,int layerMode,Source source){
         if(ownerThread!=null&&ownerThread!=Thread.currentThread())throw new IllegalStateException("scan owner thread changed");
         ownerThread=Thread.currentThread();
         if(sequence==MAX_TICKET)throw new IllegalStateException("scan ticket range exhausted");
         long id=++sequence,started=clock.getAsLong();request=null;
         try{
-            Set<String> copied=Set.copyOf(Objects.requireNonNull(targets));Objects.requireNonNull(mode);
+            Set<String> copied=Set.copyOf(Objects.requireNonNull(targets));Objects.requireNonNull(mode);Objects.requireNonNull(source);
+            if(source==Source.FURNITURE&&(!world.furnitureAllowed()||copied.isEmpty()))throw new IllegalStateException("furniture scan unavailable");
             Object player=world.player(),cell=world.cell();
             if(player==null||cell==null)throw new IllegalStateException("player or world unavailable");
             boolean newOwner=ownerPlayer!=player||ownerCell!=cell;
             if(newOwner){committed=new ItemScanIndex();coverage=null;committedTargets=Set.of();patrol=null;refreshQueue.clear();world.clear();}
             long layerWindow=layerWindowFor(world.z(player),layerMode);
-            boolean full=mode==Mode.FULL||coverage==null||newOwner||!copied.equals(committedTargets)||radius!=coverage.window().radius();
+            boolean full=mode==Mode.FULL||coverage==null||newOwner||source!=committedSource||!copied.equals(committedTargets)||radius!=coverage.window().radius();
             ItemScanWindow window=full||mode==Mode.MOVE?ItemScanWindow.around(world.x(player),world.y(player),radius):coverage.window();
             if(!full&&mode==Mode.MOVE&&(Math.abs((long)window.cx()-coverage.window().cx())>radius||
                     Math.abs((long)window.cy()-coverage.window().cy())>radius))full=true;
             ResultSink sink=Objects.requireNonNull(sinks.get());
             long prepared=Math.max(0,clock.getAsLong()-started);
             request=new Request(id,started,prepared,player,cell,copied,mode,window,full,
-                    dirty==null?List.of():dirty,Math.max(0,patrolCells),sink,layerWindow);
+                    dirty==null?List.of():dirty,Math.max(0,patrolCells),sink,layerWindow,source);
             terminal=request.snapshot(State.RUNNING,null,null,started+prepared);
         }catch(RuntimeException ex){terminal=empty(id,State.ERROR,null,ex.toString());}
         return id;
@@ -87,7 +93,7 @@ public final class ItemScanRuntime {
         if(ownerThread!=Thread.currentThread())return q.snapshot(State.ERROR,null,"scan owner thread changed",q.started);
         long now=clock.getAsLong();
         try{
-            if(world.player()!=q.player||world.cell()!=q.cell){cancel();return terminal;}
+            if((q.source==Source.FURNITURE&&!world.furnitureAllowed())||world.player()!=q.player||world.cell()!=q.cell){cancel();return terminal;}
             if(now-q.started>TIMEOUT_NS){request=null;terminal=q.snapshot(State.TIMEOUT,null,"timeout",now);return terminal;}
             if(budgetNanos<=0)throw new IllegalArgumentException("nonpositive scan budget");
             if(q.job!=null&&q.job.square!=null){
@@ -103,7 +109,7 @@ public final class ItemScanRuntime {
                 Phase phase=q.phase;long before=now;q.step();now=clock.getAsLong();
                 q.times[phase.ordinal()]=Math.addExact(q.times[phase.ordinal()],Math.max(0,now-before));
                 if(q.phase==Phase.DONE){
-                    committed=q.shadow;coverage=q.current;committedTargets=q.targets;
+                    committed=q.shadow;coverage=q.current;committedTargets=q.targets;committedSource=q.source;
                     ownerPlayer=q.player;ownerCell=q.cell;patrol=q.plan.patrolCursor();refreshQueue=q.refreshOrder;
                     Snapshot ready=q.snapshot(State.READY,q.payload,null,now);
                     terminal=q.snapshot(State.READY,null,null,now);request=null;return ready;
@@ -144,6 +150,7 @@ public final class ItemScanRuntime {
         final Object player,cell;
         final Set<String> targets;
         final Mode mode;
+        final Source source;
         final ItemScanWindow window;
         final boolean full;
         final Iterable<Pos> dirty;
@@ -167,10 +174,10 @@ public final class ItemScanRuntime {
         SourceJob job;boolean vehiclesStarted;
         ItemScanIndex shadow;Iterator<Hit> exporting;Object payload;
         Request(long id,long started,long prepared,Object player,Object cell,Set<String> targets,Mode mode,
-                ItemScanWindow window,boolean full,Iterable<Pos> dirty,int patrolCells,ResultSink sink,long layerWindow){
+                ItemScanWindow window,boolean full,Iterable<Pos> dirty,int patrolCells,ResultSink sink,long layerWindow,Source source){
             this.id=id;this.started=started;this.prepared=prepared;this.player=player;this.cell=cell;
             this.targets=targets;this.mode=mode;this.window=window;this.full=full;this.dirty=dirty;this.patrolCells=patrolCells;this.sink=sink;
-            this.layerWindow=layerWindow;
+            this.layerWindow=layerWindow;this.source=source;
             // Reserve at least three quarters for broad discovery. Even dense hit sets cannot starve it.
             refreshLimit=full?0:Math.min(8,patrolCells/4);
             refreshCopy=full?Collections.emptyIterator():refreshQueue.iterator();
@@ -248,7 +255,10 @@ public final class ItemScanRuntime {
                         }
                         return;
                     }
-                    if(plan.done()){phase=Phase.VEHICLES;return;}
+                    if(plan.done()){
+                        if(source==Source.ITEMS)phase=Phase.VEHICLES;else startExport();
+                        return;
+                    }
                     Pos p=plan.step();if(p==null)return;cells++;
                     Object square=world.square(p.x(),p.y(),p.z());
                     if(square==null)replace(SourceKey.grid(p),Map.of(),Phase.SQUARES);
@@ -262,18 +272,22 @@ public final class ItemScanRuntime {
                         }
                         return;
                     }
-                    shadow=work.snapshot();exporting=shadow.hits().iterator();phase=Phase.EXPORT;
+                    startExport();
                 }
                 case DELTA -> {work.advance();if(work.isIdle())phase=resume;}
                 case EXPORT -> {
                     if(exporting.hasNext()){
-                        Hit h=exporting.next();if(window.contains(h.position().x(),h.position().y())&&ItemScanCoverage.validZ(h.position().z())){
+                        Hit h=exporting.next();Pos p=h.position();
+                        if(source==Source.FURNITURE?current.contains(p):window.contains(p.x(),p.y())&&ItemScanCoverage.validZ(p.z())){
                             sink.append(h);emitted++;
                         }
                     }else{payload=sink.seal();phase=Phase.DONE;}
                 }
                 case DONE -> throw new IllegalStateException("completed request advanced");
             }
+        }
+        private void startExport(){
+            shadow=work.snapshot();exporting=shadow.hits().iterator();phase=Phase.EXPORT;
         }
     }
     private enum Kind { OBJECTS,FLOOR,BODIES,ITEMS,CONTAINERS,ITEM,BAG,VEHICLES,PARTS }
@@ -289,12 +303,15 @@ public final class ItemScanRuntime {
         final Map<Pos,Hit> sealed=new LinkedHashMap<>();
         Iterator<Map.Entry<Pos,MutableHit>> finish;
         Map<Pos,Hit> result;
+        FurnitureFootprint footprint;
         SourceJob(Request q,Pos origin,Object square,boolean vehicles){
             this.q=q;this.origin=origin;this.square=square;
             if(vehicles)stack.push(new Task(Kind.VEHICLES,list(world.vehicles()),null,null));
             else{
-                stack.push(new Task(Kind.BODIES,list(world.moving(square)),null,origin));
-                stack.push(new Task(Kind.FLOOR,list(world.floor(square)),null,origin));
+                if(q.source==Source.ITEMS){
+                    stack.push(new Task(Kind.BODIES,list(world.moving(square)),null,origin));
+                    stack.push(new Task(Kind.FLOOR,list(world.floor(square)),null,origin));
+                }
                 stack.push(new Task(Kind.OBJECTS,list(world.objects(square)),null,origin));
             }
         }
@@ -308,7 +325,21 @@ public final class ItemScanRuntime {
             MutableHit h=found.get(p);
             if(h==null)found.put(p,new MutableHit(Objects.requireNonNull(world.name(item))));else h.count=Math.incrementExact(h.count);
         }
+        void scanFurniture(Object object){
+            q.items++;
+            String sprite=world.furnitureSprite(object);
+            if(sprite==null)return;
+            FurnitureCatalog.Match match=world.furniture(sprite);
+            if(match==null||!q.targets.contains(match.id()))return;
+            var member=match.member();
+            if(member==null||match.parts().size()<2)found.putIfAbsent(origin,new MutableHit(match.name()));
+            else footprint=new FurnitureFootprint(match,new Pos(origin.x()-member.dx(),origin.y()-member.dy(),origin.z()-member.dz()));
+        }
         boolean step(){
+            if(footprint!=null){
+                if(footprint.step())footprint=null;
+                return false;
+            }
             if(stack.isEmpty()){
                 if(finish==null){finish=found.entrySet().iterator();return false;}
                 if(finish.hasNext()){var e=finish.next();sealed.put(e.getKey(),new Hit(e.getKey(),e.getValue().name,e.getValue().count));return false;}
@@ -330,7 +361,10 @@ public final class ItemScanRuntime {
             Object o=t.list.get(t.index++);if(o==null)return false;
             switch(t.kind){
                 case ITEMS -> scanItem(o,t.position);
-                case OBJECTS -> stack.push(new Task(Kind.CONTAINERS,null,o,null));
+                case OBJECTS -> {
+                    if(q.source==Source.FURNITURE)scanFurniture(o);
+                    else stack.push(new Task(Kind.CONTAINERS,null,o,null));
+                }
                 case FLOOR -> {
                     q.floor++;Object item=world.floorItem(o);Pos p=position(o);
                     if(item!=null&&p!=null){stack.push(new Task(Kind.BAG,null,item,p));stack.push(new Task(Kind.ITEM,null,item,p));}
@@ -345,6 +379,35 @@ public final class ItemScanRuntime {
                 default -> throw new IllegalStateException("invalid traversal task");
             }
             return false;
+        }
+        private final class FurnitureFootprint {
+            private final FurnitureCatalog.Match match;
+            private final Pos anchor;
+            private int partIndex,objectIndex;
+            private List<?> objects;
+
+            FurnitureFootprint(FurnitureCatalog.Match match,Pos anchor){this.match=match;this.anchor=anchor;}
+
+            boolean step(){
+                if(partIndex==match.parts().size()){
+                    found.putIfAbsent(anchor,new MutableHit(match.name()));
+                    return true;
+                }
+                var part=match.parts().get(partIndex);
+                if(objects==null){
+                    Pos p=new Pos(anchor.x()+part.dx(),anchor.y()+part.dy(),anchor.z()+part.dz());
+                    Object tile=q.current.contains(p)?world.square(p.x(),p.y(),p.z()):null;
+                    if(tile!=null){objects=list(world.objects(tile));objectIndex=0;return false;}
+                }else if(objectIndex<objects.size()){
+                    Object candidate=objects.get(objectIndex++);
+                    if(candidate!=null&&part.sprite().equals(world.furnitureSprite(candidate))){
+                        partIndex++;objects=null;
+                    }
+                    return false;
+                }
+                found.putIfAbsent(origin,new MutableHit(match.name()));
+                return true;
+            }
         }
     }
 }

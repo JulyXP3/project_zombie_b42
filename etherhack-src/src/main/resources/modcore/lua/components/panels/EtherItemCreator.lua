@@ -21,7 +21,7 @@ function EtherItemCreator:render()
     self:clearStencilRect();
 
     if self.localPlayer == nil then 
-        self:drawTextCentre(self.workInGameText, self.width / 2, self.height / 2, 1.0, 1.0, 1.0, 1.0, UIFont.Large)
+        EtherTheme.drawCenteredNotice(self, self.workInGameText);
     end;
 end
 

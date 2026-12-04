@@ -24,12 +24,12 @@ EtherWatchlistPopup.instance = nil
 --*********************************************************
 --* 打开/关闭: 同一时间只保留一个弹窗 (再点按钮 = 关闭)
 --*********************************************************
-function EtherWatchlistPopup.open(onChanged)
+function EtherWatchlistPopup.open(onChanged, watchlist, nameFor)
     if EtherWatchlistPopup.instance ~= nil then
         EtherWatchlistPopup.instance:close()
         return
     end
-    local popup = EtherWatchlistPopup:new(onChanged)
+    local popup = EtherWatchlistPopup:new(onChanged, watchlist, nameFor)
     popup:initialise()
     popup:instantiate()
 
@@ -48,7 +48,7 @@ function EtherWatchlistPopup.open(onChanged)
     EtherWatchlistPopup.instance = popup
 end
 
-function EtherWatchlistPopup:new(onChanged)
+function EtherWatchlistPopup:new(onChanged, watchlist, nameFor)
     local o = ISPanel:new(0, 0, POPUP_W, POPUP_H)
     setmetatable(o, self)
     self.__index = self
@@ -57,6 +57,8 @@ function EtherWatchlistPopup:new(onChanged)
     o.borderColor = { r = 0, g = 0, b = 0, a = 0 }
     o.moveWithMouse = false
     o.onChanged = onChanged
+    o.watchlist = watchlist or EtherWatchlist
+    o.nameFor = nameFor or EtherWatchlistPopup.displayName
     o.titleH = TITLE_H
     o.listY = POPUP_PAD + TITLE_H + 4
     o.listH = LIST_H
@@ -72,7 +74,7 @@ function EtherWatchlistPopup:createChildren()
     local bw = math.floor((self.width - POPUP_PAD * 2 - gap) / 2)
     self.clearBtn = UIButton:new(POPUP_PAD, self.btnY, bw, EtherTheme.ctrlH,
         getTranslate("UI_RadarPanel_ClearList"), function()
-            EtherWatchlist.clear()
+            self.watchlist.clear()
             if self.onChanged ~= nil then self.onChanged() end
         end, bw)
     self.closeBtn = UIButton:new(POPUP_PAD + bw + gap, self.btnY, bw, EtherTheme.ctrlH,
@@ -119,12 +121,13 @@ end
 function EtherWatchlistPopup:render()
     local th = EtherTheme
     local fh = EtherTheme.fontHgtSmall
-    local count = EtherWatchlist.count()
+    local count = self.watchlist.count()
     local removeX = self.width - POPUP_PAD - CTRL_W
 
     self:setStencilRect(POPUP_PAD - 2, self.listY, self.width - POPUP_PAD * 2 + 4, self.listH)
     if count == 0 then
-        local lines = EtherTheme.wrapHint(getTranslate("UI_RadarPanel_ListEmpty"), self.width - POPUP_PAD * 2)
+        local lines = EtherTheme.wrapHint(getTranslate(self.watchlist == EtherWatchlist
+            and "UI_RadarPanel_ListEmpty" or "UI_Tracking_SelectFurniture"), self.width - POPUP_PAD * 2)
         for i = 1, #lines do
             EtherTheme.drawHintText(self, lines[i], POPUP_PAD,
                 self.listY + 6 + (i - 1) * EtherTheme.fontHgtHint, th.textDim, 1.0)
@@ -134,10 +137,10 @@ function EtherWatchlistPopup:render()
         for i = 1, count do
             local y = self.listY + (i - 1) * ROW_H - self.scroll
             if y + ROW_H > self.listY and y < self.listY + self.listH then
-                local name = EtherWatchlist.at(i)
+                local name = self.watchlist.at(i)
                 if name ~= nil then
                     self:setStencilRect(POPUP_PAD, y, math.max(10, textW), ROW_H)
-                    self:drawText(EtherWatchlistPopup.displayName(name), POPUP_PAD, y + (ROW_H - fh) / 2,
+                    self:drawText(self.nameFor(name), POPUP_PAD, y + (ROW_H - fh) / 2,
                         th.text.r, th.text.g, th.text.b, 1.0, UIFont.Small)
                     self:clearStencilRect()
                     self:drawCtrl(removeX, y, "x")
@@ -157,18 +160,18 @@ end
 function EtherWatchlistPopup:onMouseDown(x, y)
     if y < self.listY or y >= self.listY + self.listH then return false end
     local row = math.floor((y - self.listY + self.scroll) / ROW_H) + 1
-    local name = EtherWatchlist.at(row)
+    local name = self.watchlist.at(row)
     if name == nil then return false end
     local removeX = self.width - POPUP_PAD - CTRL_W
     if x >= removeX and x <= removeX + CTRL_W then
-        EtherWatchlist.removeAt(row)
+        self.watchlist.removeAt(row)
         if self.onChanged ~= nil then self.onChanged() end
     end
     return true
 end
 
 function EtherWatchlistPopup:onMouseWheel(del)
-    local maxScroll = math.max(0, EtherWatchlist.count() * ROW_H - self.listH)
+    local maxScroll = math.max(0, self.watchlist.count() * ROW_H - self.listH)
     self.scroll = math.max(0, math.min(maxScroll, self.scroll - del * 40))
     return true
 end
@@ -176,7 +179,7 @@ end
 -- 清单变短时把滚动收回到有效范围
 function EtherWatchlistPopup:update()
     if EtherWatchlistPopup.instance ~= self then return end
-    local maxScroll = math.max(0, EtherWatchlist.count() * ROW_H - self.listH)
+    local maxScroll = math.max(0, self.watchlist.count() * ROW_H - self.listH)
     if self.scroll > maxScroll then self.scroll = maxScroll end
 end
 

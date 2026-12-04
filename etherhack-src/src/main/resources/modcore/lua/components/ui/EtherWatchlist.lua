@@ -1,105 +1,71 @@
---*********************************************************
---* 多选追踪清单 (2026-11-12):
---*   只维护"要追踪哪些物品全名"的集合, 不统计背包数量。
---*   供物品雷达页「加入清单」写入 / 「清单」弹窗移除 / 「追踪清单」使用。
---*   编码格式: "Base.A;Base.B" (分号分隔, 顺序 = 加入顺序)。
---*   注意: 不做物品存在性校验 (面板拿到全物品库后再过滤)。
---*********************************************************
-EtherWatchlist = EtherWatchlist or {}
+local function newList()
+    local list, keys = {}, {}
+    local watch = { MAX_TYPES = 50 }
 
-EtherWatchlist.MAX_TYPES = 50
-EtherWatchlist.list = {}   -- 顺序数组
-EtherWatchlist.set = {}    -- fullType -> true
-
-local function validName(fullType)
-    if type(fullType) ~= "string" then return false end
-    if fullType == "" or #fullType > 200 then return false end
-    if string.find(fullType, ";", 1, true) ~= nil then return false end
-    return true
-end
-
-local function add(fullType)
-    if EtherWatchlist.set[fullType] then return true end
-    if #EtherWatchlist.list >= EtherWatchlist.MAX_TYPES then return false end
-    table.insert(EtherWatchlist.list, fullType)
-    EtherWatchlist.set[fullType] = true
-    return true
-end
-
-function EtherWatchlist.clear()
-    EtherWatchlist.list = {}
-    EtherWatchlist.set = {}
-end
-
-function EtherWatchlist.load(encoded)
-    EtherWatchlist.clear()
-    if type(encoded) ~= "string" then return end
-    local start = 1
-    while start <= #encoded do
-        local sep = string.find(encoded, ";", start, true)
-        local part
-        if sep == nil then
-            part = string.sub(encoded, start)
-            start = #encoded + 1
-        else
-            part = string.sub(encoded, start, sep - 1)
-            start = sep + 1
-        end
-        local name = string.gsub(part, "^%s+", "")
-        name = string.gsub(name, "%s+$", "")
-        if validName(name) then add(name) end
+    local function validName(name)
+        return type(name) == "string" and name ~= "" and #name <= 200
+            and string.find(name, ";", 1, true) == nil
     end
-end
 
-function EtherWatchlist.encode()
-    return table.concat(EtherWatchlist.list, ";")
-end
+    local function add(name)
+        if keys[name] then return true end
+        if #list >= watch.MAX_TYPES then return false end
+        list[#list + 1] = name
+        keys[name] = true
+        return true
+    end
 
-function EtherWatchlist.contains(fullType)
-    return EtherWatchlist.set[fullType] == true
-end
+    function watch.clear()
+        list, keys = {}, {}
+    end
 
-function EtherWatchlist.count()
-    return #EtherWatchlist.list
-end
+    function watch.load(encoded)
+        watch.clear()
+        if type(encoded) ~= "string" then return end
+        local start = 1
+        while start <= #encoded do
+            local stop = string.find(encoded, ";", start, true) or #encoded + 1
+            local name = string.gsub(string.sub(encoded, start, stop - 1), "^%s+", "")
+            name = string.gsub(name, "%s+$", "")
+            if validName(name) and not add(name) then break end
+            start = stop + 1
+        end
+    end
 
-function EtherWatchlist.at(index)
-    return EtherWatchlist.list[index]
-end
+    function watch.encode() return table.concat(list, ";") end
+    function watch.contains(name) return keys[name] == true end
+    function watch.count() return #list end
+    function watch.at(index) return list[index] end
+    function watch.isFull() return #list >= watch.MAX_TYPES end
 
-function EtherWatchlist.removeAt(index)
-    local name = EtherWatchlist.list[index]
-    if name == nil then return false end
-    table.remove(EtherWatchlist.list, index)
-    EtherWatchlist.set[name] = nil
-    return true
-end
+    function watch.removeAt(index)
+        local name = list[index]
+        if name == nil then return false end
+        table.remove(list, index)
+        keys[name] = nil
+        return true
+    end
 
-function EtherWatchlist.isFull()
-    return #EtherWatchlist.list >= EtherWatchlist.MAX_TYPES
-end
-
--- 返回 added / removed / full / bad
-function EtherWatchlist.toggle(fullType)
-    if not validName(fullType) then return "bad" end
-    if EtherWatchlist.set[fullType] then
-        EtherWatchlist.set[fullType] = nil
-        for i = #EtherWatchlist.list, 1, -1 do
-            if EtherWatchlist.list[i] == fullType then
-                table.remove(EtherWatchlist.list, i)
+    function watch.toggle(name)
+        if not validName(name) then return "bad" end
+        if watch.contains(name) then
+            for i = 1, #list do
+                if list[i] == name then watch.removeAt(i); break end
             end
+            return "removed"
         end
-        return "removed"
+        if not add(name) then return "full" end
+        return "added"
     end
-    if not add(fullType) then return "full" end
-    return "added"
+
+    function watch.targets()
+        local targets = {}
+        for i = 1, #list do targets[list[i]] = true end
+        return targets
+    end
+
+    return watch
 end
 
--- 给 EtherItemSearch.startScan 的目标集合 { [fullType]=true }
-function EtherWatchlist.targets()
-    local t = {}
-    for i = 1, #EtherWatchlist.list do
-        t[EtherWatchlist.list[i]] = true
-    end
-    return t
-end
+EtherWatchlist = newList()
+EtherWatchlist.new = newList

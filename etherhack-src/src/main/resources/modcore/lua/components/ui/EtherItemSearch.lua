@@ -12,6 +12,9 @@ if EtherItemSearch ~= nil then
 end
 EtherItemSearch = EtherItemSearch or {};
 EtherItemSearch.results, EtherItemSearch.lastTargets, EtherItemSearch.progress = nil, nil, nil;
+EtherItemSearch.mode, EtherItemSearch.views = "items", {};
+local furnitureMap, furnitureLines = false, false;
+local furnitureTargets, itemTargets;
 EtherItemSearch.radius, EtherItemSearch.stepBudgetMs = 56, 3;
 EtherItemSearch.debounceMs, EtherItemSearch.maxDebounceMs = 250, 1000;
 EtherItemSearch.moveRefreshTiles, EtherItemSearch.moveRefreshMs = 2, 1000;
@@ -35,7 +38,35 @@ local handlers = {};
 EtherItemSearch._handlers = handlers;
 local sessionPlayer, sessionCell = nil, nil;
 
-local function enabled() return UIMap ~= nil and (UIMap.drawItems or UIMap.drawItemEsp); end
+function EtherItemSearch.furnitureAvailable()
+    return type(furnitureTrackingAvailable) == "function" and furnitureTrackingAvailable() == true;
+end
+local function furnitureInSession()
+    return EtherItemSearch.furnitureAvailable() and sessionPlayer ~= nil and sessionPlayer == getPlayer() and sessionCell == getCell();
+end
+function EtherItemSearch.isMinimapEnabled()
+    if EtherItemSearch.mode == "furniture" then return furnitureMap and furnitureInSession(); end
+    return UIMap ~= nil and UIMap.drawItems == true;
+end
+function EtherItemSearch.isWorldEnabled()
+    if EtherItemSearch.mode == "furniture" then return furnitureLines and furnitureInSession(); end
+    return UIMap ~= nil and UIMap.drawItemEsp == true;
+end
+function EtherItemSearch.getLayerMode()
+    if EtherItemSearch.mode == "furniture" then
+        return type(getFurnitureScanLayerMode) == "function" and getFurnitureScanLayerMode() or 2;
+    end
+    return EtherItemSearch.layerMode or 0;
+end
+function EtherItemSearch.setLayerMode(mode)
+    if EtherItemSearch.mode == "furniture" then
+        setFurnitureScanLayerMode(mode);
+    else
+        EtherItemSearch.layerMode = mode;
+        if type(setItemScanLayerMode) == "function" then setItemScanLayerMode(mode); end
+    end
+end
+local function enabled() return EtherItemSearch.isMinimapEnabled() or EtherItemSearch.isWorldEnabled(); end
 local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge; end
 local function tr(key) if type(getTranslate) == "function" then return getTranslate(key); end return key; end
 local floorLabels, floorNumberText, basementNumberText = {}, nil, nil;
@@ -141,14 +172,16 @@ local function beginScan(targets, silent, onDone, mode, dirty)
     EtherItemSearch.lastTargets, EtherItemSearch._failed = copied, false;
     EtherItemSearch.refreshPending, EtherItemSearch._firstDirtyAt, EtherItemSearch._dirty = false, nil, {};
     EtherItemSearch._enableRequestHandle = nil;
-    if type(itemScanBegin) ~= "function" or type(itemScanStep) ~= "function" then
-        failure(cur,{state="error",phase="done",error="item scan API unavailable"}); return;
+    local begin = itemScanBegin;
+    if EtherItemSearch.mode == "furniture" then begin = furnitureScanBegin; end
+    if type(begin) ~= "function" or type(itemScanStep) ~= "function" then
+        failure(cur,{state="error",phase="done",error="tracking API unavailable"}); return;
     end
-    local layerMode = EtherItemSearch.layerMode or 0;
+    local layerMode = EtherItemSearch.getLayerMode();
     local patrolDue = mode ~= "full" and (mode == "patrol"
         or cur.startedAt-(EtherItemSearch._lastPatrolAt or EtherItemSearch.lastScanAt) >= EtherItemSearch.patrolMs);
     cur.patrolCells = patrolDue and EtherItemSearch.patrolCells or 0;
-    local ok, ticket = pcall(itemScanBegin, copied, mode, EtherItemSearch.radius, batch, cur.patrolCells, layerMode);
+    local ok, ticket = pcall(begin, copied, mode, EtherItemSearch.radius, batch, cur.patrolCells, layerMode);
     if not ok or ticket == nil or ticket <= 0 then failure(cur,{state="error",phase="done",error=tostring(ticket)}); return; end
     cur.ticket = ticket; EtherItemSearch._cursor = cur;
     EtherItemSearch.progress = {state="running",phase="coverage",ticket=ticket,stats={}};
@@ -231,7 +264,7 @@ local function markSource(source)
     return false;
 end
 local function observesPickups()
-    return enabled() and EtherItemSearch.lastTargets ~= nil and not EtherItemSearch._failed;
+    return EtherItemSearch.mode == "items" and enabled() and EtherItemSearch.lastTargets ~= nil and not EtherItemSearch._failed;
 end
 local pickupHooks = {};
 EtherItemSearch._pickupHooks = pickupHooks;
@@ -291,9 +324,13 @@ end
 local function onSquareChanged(square)
     if square ~= nil then markSquare(square:getX(),square:getY(),square:getZ()); end
 end
-local function onObjectChanged(obj) if observesPickups() then markSource(obj); end end
+local function onObjectChanged(obj)
+    if EtherItemSearch.mode == "furniture" then
+        if enabled() and obj ~= nil then markSquare(obj:getX(),obj:getY(),obj:getZ()); end
+    elseif observesPickups() then markSource(obj); end
+end
 local function onInventoryWindowChanged(page, stage)
-    if not enabled() or EtherItemSearch.lastTargets == nil or (stage ~= nil and stage ~= "end") then return; end
+    if not observesPickups() or (stage ~= nil and stage ~= "end") then return; end
     local player = getPlayer();if player == nil then return; end
     markSquare(player:getX(),player:getY(),player:getZ());
     page = page or (type(getPlayerLoot) == "function" and getPlayerLoot(0) or nil);
@@ -327,15 +364,21 @@ end
 local function onPlayerUpdate(player)
     installPickupObservers(); -- Vanilla action classes may have loaded after this module.
     local current, cell = getPlayer(), getCell();
+    if EtherItemSearch.mode == "furniture" and (not EtherItemSearch.furnitureAvailable()
+            or current ~= sessionPlayer or cell ~= sessionCell) then
+        EtherItemSearch.resetTrackingSession();
+    end
     if current ~= sessionPlayer or cell ~= sessionCell then
         EtherItemSearch.clear();sessionPlayer,sessionCell = current,cell;
     end
     if player == nil or player ~= current then return; end
     EtherItemSearch.stepScan();
     if not enabled() or EtherItemSearch.lastTargets == nil or EtherItemSearch._failed then return; end
-    local size = player:getInventory():getItems():size();
-    if EtherItemSearch._invSize ~= nil and size ~= EtherItemSearch._invSize then markSquare(player:getX(),player:getY(),player:getZ()); end
-    EtherItemSearch._invSize = size;
+    if EtherItemSearch.mode == "items" then
+        local size = player:getInventory():getItems():size();
+        if EtherItemSearch._invSize ~= nil and size ~= EtherItemSearch._invSize then markSquare(player:getX(),player:getY(),player:getZ()); end
+        EtherItemSearch._invSize = size;
+    end
     local z = math.floor(player:getZ());
     if EtherItemSearch._playerZ ~= nil and z ~= EtherItemSearch._playerZ then noteChange(); end
     EtherItemSearch._playerZ = z;
@@ -375,8 +418,36 @@ function EtherItemSearch.setTrackingTargets(targets)
     end
 end
 local function displayTargets()
+    if EtherItemSearch.mode == "furniture" then return furnitureTargets; end
     if EtherWatchlist ~= nil and EtherWatchlist.count() > 0 then return EtherWatchlist.targets(); end
-    return EtherItemSearch.lastTargets;
+    return EtherItemSearch.lastTargets or itemTargets;
+end
+function EtherItemSearch.setMode(mode)
+    if mode == "furniture" and (not EtherItemSearch.furnitureAvailable() or getPlayer() == nil or getCell() == nil) then return false; end
+    if mode == EtherItemSearch.mode then return true; end
+    if EtherItemSearch.mode == "items" then itemTargets = EtherItemSearch.lastTargets; end
+    EtherItemSearch.clear();
+    EtherItemSearch.mode = mode;
+    sessionPlayer,sessionCell = getPlayer(),getCell();
+    local targets = displayTargets();
+    if mode == "items" then itemTargets=nil; EtherItemSearch.lastTargets=targets; end
+    if enabled() and targets ~= nil then EtherItemSearch.startScan(targets,true,nil); end
+    return true;
+end
+function EtherItemSearch.updateFurnitureTargets(targets)
+    local same = (targets == nil and furnitureTargets == nil) or targetsEqual(targets,furnitureTargets);
+    if same then return end
+    furnitureTargets = targets ~= nil and copyTargets(targets) or nil;
+    EtherItemSearch.clear();
+    sessionPlayer,sessionCell = getPlayer(),getCell();
+    if enabled() and furnitureTargets ~= nil then EtherItemSearch.startScan(furnitureTargets,true,nil); end
+end
+function EtherItemSearch.resetTrackingSession()
+    EtherItemSearch.clear();
+    EtherItemSearch.mode = "items";
+    itemTargets,furnitureTargets = nil,nil;
+    furnitureMap,furnitureLines = false,false;
+    EtherItemSearch.views = {};
 end
 local function resumeTracking(wasEnabled, requestHandle)
     if enabled() and (not wasEnabled or EtherItemSearch._failed) then
@@ -393,12 +464,24 @@ local function resumeTracking(wasEnabled, requestHandle)
     end
 end
 function EtherItemSearch.setMinimapEnabled(value,requestHandle)
-    UIMap.ensureDrawFlags();local wasEnabled = enabled();UIMap.drawItems = value;
+    UIMap.ensureDrawFlags();local wasEnabled = enabled();
+    if EtherItemSearch.mode == "furniture" then
+        furnitureMap = value and furnitureTargets ~= nil and EtherItemSearch.furnitureAvailable();
+        if not enabled() then EtherItemSearch.clear();sessionPlayer,sessionCell=getPlayer(),getCell(); end
+    else
+        UIMap.drawItems = value;setMapDrawItems(value);
+    end
     if not value then EtherItemSearch._enableRequestHandle = nil; end
-    setMapDrawItems(value);if value then resumeTracking(wasEnabled,requestHandle); end
+    if value then resumeTracking(wasEnabled,requestHandle); end
 end
 function EtherItemSearch.setItemEspEnabled(value,requestHandle)
-    UIMap.ensureDrawFlags();local wasEnabled = enabled();UIMap.drawItemEsp = value;
+    UIMap.ensureDrawFlags();local wasEnabled = enabled();
+    if EtherItemSearch.mode == "furniture" then
+        furnitureLines = value and furnitureTargets ~= nil and EtherItemSearch.furnitureAvailable();
+        if not enabled() then EtherItemSearch.clear();sessionPlayer,sessionCell=getPlayer(),getCell(); end
+    else
+        UIMap.drawItemEsp = value;
+    end
     if not value then EtherItemSearch._enableRequestHandle = nil; end
     if value then resumeTracking(wasEnabled,requestHandle); end
 end
@@ -409,7 +492,7 @@ handlers.OnContainerUpdate = onContainerUpdate;
 handlers.OnObjectAdded, handlers.OnObjectAboutToBeRemoved = onObjectChanged,onObjectChanged;
 handlers.LoadGridsquare = onSquareChanged;
 handlers.LoadChunk = function() if enabled() and EtherItemSearch.lastTargets ~= nil and not EtherItemSearch._failed then noteChange(); end end;
-handlers.OnMainMenuEnter = function() EtherItemSearch.clear(); end;
+handlers.OnMainMenuEnter = EtherItemSearch.resetTrackingSession;
 for name, fn in pairs(handlers) do if Events[name] ~= nil then Events[name].Remove(fn);Events[name].Add(fn); end end
 if type(itemScanCancel) == "function" then itemScanCancel(); end
 
@@ -477,7 +560,8 @@ local function worldToScreen(x, y, z, wallOffset)
 end
 
 local function drawWorldMarkers()
-    if not UIMap.drawItemEsp then return end
+    if not EtherItemSearch.isWorldEnabled() then return end
+    local furniture = EtherItemSearch.mode == "furniture";
     local results = EtherItemSearch.results;
     -- 注意: PZ 的 Kahlua 环境没有裸 next(), 只有 pairs/ipairs —— 用 # 判空
     if results == nil or #results == 0 then return end
@@ -528,7 +612,7 @@ local function drawWorldMarkers()
             -- 数量分隔用 ASCII x: 游戏 Small 字体缺 × 字形, 实测渲染成空白 (实机截图 "扳手 1")
             -- 文字主体预拼于扫描完成时 (cur.out 侧 label 字段), 此处只拼楼层小尾巴
             local floorTag = " " .. EtherItemSearch.floorLabel(p.z or 0);
-            local text = (p.label or (p.name .. " x" .. p.count)) .. floorTag;
+            local text = (furniture and p.name or p.label or (p.name .. " x" .. p.count)) .. floorTag;
             local tx = sx - tm:MeasureStringX(UIFont.Small, text) / 2;
             -- 阴影 + 主字双层, 与 ESP 文字同款画法; 琥珀色区别于僵尸红/载具白
             -- DrawString 用 8 参无缩放形式 (原版先例), 不赌 9 参重载分派
@@ -536,20 +620,20 @@ local function drawWorldMarkers()
             tm:DrawString(UIFont.Small, tx, sy, text, 1, 0.78, 0.35, 1);
         end
 
-        -- 距离数字: 画在靠近人物端的线上 (公式与 Java 载具/僵尸雷达逐句一致:
-        -- 钳位距离/线长像素 → 沿线比例定位, 数字贴近人物端)
-        local dist = math.floor(math.sqrt(scratchD2[idx]));
-        local dc = math.max(30, math.min(150, dist));
-        local ddx, ddy = sx - psx, sy - (psy + 60);
-        local dlen = math.sqrt(ddx * ddx + ddy * ddy);
-        if dlen > 1 then
-            local ratio = dc / dlen;
-            local nx = psx + ratio * ddx;
-            local ny = (psy + 60) + ratio * ddy;
-            local dtext = tostring(dist);
-            local ntx = nx - tm:MeasureStringX(UIFont.Small, dtext) / 2;
-            tm:DrawString(UIFont.Small, ntx + 1, ny + 1, dtext, 0, 0, 0, 0.9);
-            tm:DrawString(UIFont.Small, ntx, ny, dtext, 1, 0.78, 0.35, 1);
+        if not furniture then
+            local dist = math.floor(math.sqrt(scratchD2[idx]));
+            local dc = math.max(30, math.min(150, dist));
+            local ddx, ddy = sx - psx, sy - (psy + 60);
+            local dlen = math.sqrt(ddx * ddx + ddy * ddy);
+            if dlen > 1 then
+                local ratio = dc / dlen;
+                local nx = psx + ratio * ddx;
+                local ny = (psy + 60) + ratio * ddy;
+                local dtext = tostring(dist);
+                local ntx = nx - tm:MeasureStringX(UIFont.Small, dtext) / 2;
+                tm:DrawString(UIFont.Small, ntx + 1, ny + 1, dtext, 0, 0, 0, 0.9);
+                tm:DrawString(UIFont.Small, ntx, ny, dtext, 1, 0.78, 0.35, 1);
+            end
         end
     end
     for i = 1, cnt do scratchD2[i] = nil; scratchP[i] = nil; end

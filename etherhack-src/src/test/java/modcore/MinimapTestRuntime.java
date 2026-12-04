@@ -80,7 +80,7 @@ final class MinimapTestRuntime {
                 function isMapDrawAllPlayers() return false end
                 function isMapDrawLocalPlayer() return false end
                 function isMapDrawItems() return false end
-                EtherItemSearch = { results={} }
+                EtherItemSearch = { results={}, mode="items", isMinimapEnabled=function() return UIMap.drawItems end }
                 routeCount = 0
                 function autoDriveGetRouteCount() return routeCount end
                 function autoDriveIsActive() return false end

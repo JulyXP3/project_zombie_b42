@@ -173,6 +173,49 @@ class ItemScanRuntimeTest {
         var r=runtime(w,new Clock(),new ArrayList<>());
         assertEquals(new Hit(new Pos(100,100,0),"Axe",1),hits(finish(r,r.begin(AXE,Mode.FULL,2,List.of(),0))).get(new Pos(100,100,0)));
     }
+    @Test void furnitureSharesCoverageButNeverReadsContainerOrVehicleSources(){
+        var w=new ItemScanFakeWorld();var q=w.putSquare(100,100,0);
+        var direct=fixture("office_1",100,100,0);direct.containers.getFirst().items.add(item("office_1"));
+        q.objects.addAll(List.of(direct,fixture("office_1",100,100,0),fixture("office_4",100,100,0)));
+        var dropped=floor(101,100,0,item("office_1"));dropped.full="office_1";
+        w.putSquare(101,100,0).objects.add(dropped);
+        w.putSquare(102,100,0).floor.add(dropped);
+        w.putSquare(100,101,1).objects.add(fixture("office_1",100,101,1));
+        w.columns.put(ItemScanCoverage.columnKey(12,12),new Column(ItemScanCoverage.mask(0,1),1));
+        w.furniture.put("office_1",new modcore.radar.FurnitureCatalog.Match("office_1","Blue cubicle",null,List.of()));
+        w.furniture.put("office_4",new modcore.radar.FurnitureCatalog.Match("office_4","Blue cubicle corner",null,List.of()));
+        var r=runtime(w,new Clock(),new ArrayList<>());
+        var got=hits(finish(r,r.begin(Set.of("office_1"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE)));
+        assertEquals(Map.of(new Pos(100,100,0),new Hit(new Pos(100,100,0),"Blue cubicle",1)),got);
+        assertEquals(0,w.containerReads);assertEquals(0,w.vehicleLists);assertEquals(0,w.typeReads);
+        assertFalse(w.squareReads.containsKey(new Pos(100,101,1)));
+        q.objects.clear();
+        var changed=hits(finish(r,r.begin(Set.of("office_1"),Mode.DIRTY,2,List.of(new Pos(100,100,0)),0,2,ItemScanRuntime.Source.FURNITURE)));
+        assertTrue(changed.isEmpty());
+    }
+    @Test void completeFurnitureGridCollapsesToAnchorButIncompleteGridKeepsObservedParts(){
+        var w=new ItemScanFakeWorld();var r=runtime(w,new Clock(),new ArrayList<>());
+        var left=new modcore.radar.FurnitureCatalog.Part("bed_0",0,0,0);
+        var right=new modcore.radar.FurnitureCatalog.Part("bed_1",1,0,0);
+        var grid=List.of(left,right);
+        w.furniture.put("bed_0",new modcore.radar.FurnitureCatalog.Match("bed_0","Bed",left,grid));
+        w.furniture.put("bed_1",new modcore.radar.FurnitureCatalog.Match("bed_0","Bed",right,grid));
+        var anchor=w.putSquare(100,100,0);anchor.objects.add(fixture("bed_0",100,100,0));
+        w.putSquare(101,100,0).objects.add(fixture("bed_1",101,100,0));
+        assertEquals(Set.of(new Pos(100,100,0)),hits(finish(r,r.begin(Set.of("bed_0"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE))).keySet());
+        anchor.objects.set(0,fixture("bed_2",100,100,0));
+        assertEquals(Set.of(new Pos(101,100,0)),hits(finish(r,r.begin(Set.of("bed_0"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE))).keySet());
+    }
+    @Test void leavingSinglePlayerFencesFurnitureBeforeWorldAccess(){
+        var w=new ItemScanFakeWorld();var clock=new Clock();clock.step=1_000_000;
+        var r=runtime(w,clock,new ArrayList<>());
+        var id=r.begin(Set.of("office_1"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE);
+        w.localFurniture=false;
+        assertEquals(State.CANCELLED,r.advance(id,BUDGET).state());
+        id=r.begin(Set.of("office_1"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE);
+        assertEquals(State.ERROR,r.advance(id,BUDGET).state());
+        assertTrue(w.squareReads.isEmpty());
+    }
     @Test void loadedVehicleNeedsNoStaticSquareAndKeepsItsValidHighLayer(){
         var w=new ItemScanFakeWorld();w.columns.clear();
         w.vehicles.add(vehicle(101.5,101.5,31.75,item("Base.Axe")));

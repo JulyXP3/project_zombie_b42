@@ -25,6 +25,18 @@ import java.util.Map;
 /** Public getters only. Live objects are borrowed by an in-flight request, never stored in scalar indexes. */
 public final class GameItemScanWorld implements ItemScanWorld {
     private final Map<Long,ItemScanColumnStamp> columns=new HashMap<>();
+    private final GameFurnitureCatalog furnitureCatalog=new GameFurnitureCatalog();
+
+    public boolean furnitureAllowed(){
+        return !zombie.network.GameClient.client&&!zombie.network.GameServer.server&&zombie.network.GameClient.connection==null;
+    }
+    public String furnitureSprite(Object object){return GameFurnitureCatalog.placedSprite(object);}
+    public FurnitureCatalog.Match furniture(String sprite){return furnitureCatalog.match(sprite);}
+    public se.krka.kahlua.vm.KahluaTable furnitureCatalog(java.util.function.Supplier<se.krka.kahlua.vm.KahluaTable> tables){
+        if (!furnitureAllowed() || player()==null) return null;
+        Object cell=cell();
+        return cell==null?null:furnitureCatalog.step(cell,tables);
+    }
     public Object player(){return LuaManager.GlobalObject.getPlayer();}
     public Object cell(){return LuaManager.GlobalObject.getCell();}
     public double x(Object o){return o instanceof VehiclePart p?p.getX():((IsoObject)o).getX();}

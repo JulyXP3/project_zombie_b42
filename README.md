@@ -34,11 +34,14 @@ UI: cyberpunk-style icon+label nav tiles, instant CN/EN/RU language switching, t
 
 ### Items (SP)
 
-- **Item creator**: filter by name/ID, grant ×1/×2/×5/×10
+- **Item creator**: filter by name or ID at the top and select an item in the middle. The ×1/×2/×5/×10 buttons and result count are below the list.
 
-### Item Radar
+### Tracking
 
-- Full item database list (name/ID search) + "Show on map" + "ESP tracking" (three-way synced with the minimap "Items" toggle); tick several items and press "Add to list", remove entries in the "List" window, and "Track list" marks only the listed types (the list persists across restarts); movement and known item changes refresh sooner, and resuming tracking rechecks the area. In-game timing confirmed by the user
+- **Items**: search by name or ID and add multiple item types to a saved list. The list takes priority; when it is empty, track the selected item or the filtered results.
+- **Furniture (single-player)**: search by name or sprite ID for moveable furniture already in place. Pick one type or add it to a separate saved list. By default, the search covers the current loaded floor nearby.
+- Only one mode is shown at a time. Toggle map markers and world lines independently; the minimap's **Track** button controls map markers for the current mode.
+- **Layout and help**: search at the top, results in the middle, and mode buttons and other controls at the bottom. Open **Help** for explanations grouped by feature and the full status. **Back to list** keeps the selection and scroll position. The footer shows live status without repeating the help text.
 
 ### Traps
 
