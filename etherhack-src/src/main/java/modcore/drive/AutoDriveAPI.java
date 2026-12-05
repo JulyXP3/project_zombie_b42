@@ -208,6 +208,50 @@ public final class AutoDriveAPI {
         return INSTANCE().getMessageKey();
     }
 
+    /** 本次导航的终止原因码 (空串 = 仍在导航)。头顶提示据此区分到达/被动退出。 */
+    @LuaMethod(name = "autoDriveGetEndReason", global = true)
+    public static String autoDriveGetEndReason() {
+        return INSTANCE().getEndReason();
+    }
+
+    /**
+     * 取一条待显示的头顶提示: 返回 "键|参数|是否错误" 或空串 (无)。
+     * 与自动修理工件同款呈现 (HaloTextHelper), Lua 每帧轮询取空。
+     */
+    @LuaMethod(name = "autoDrivePollNotice", global = true)
+    public static String autoDrivePollNotice() {
+        Object[] notice = INSTANCE().pollNotice();
+        if (notice == null) {
+            return "";
+        }
+        String key = String.valueOf(notice[0]);
+        int param = notice[1] instanceof Integer ? (Integer) notice[1] : 0;
+        boolean isError = Boolean.TRUE.equals(notice[2]);
+        return key + "|" + param + "|" + (isError ? "1" : "0");
+    }
+
+    /** 脱困重试进度 (已用次数), 供头顶提示显示"重试 N/M"。 */
+    @LuaMethod(name = "autoDriveGetUnstickCount", global = true)
+    public static int autoDriveGetUnstickCount() {
+        return INSTANCE().getUnstickProgress()[0];
+    }
+
+    @LuaMethod(name = "autoDriveGetUnstickMax", global = true)
+    public static int autoDriveGetUnstickMax() {
+        return INSTANCE().getUnstickProgress()[1];
+    }
+
+    /** 把一条本地动作提示塞进同一条头顶队列 (锚定/清除/继续导航)。
+     *  这些提示由 Lua 侧产生, 但统一由 EtherDriveModule 的节流轮询出字, 避免
+     *  与状态机提示并发成两条 (Say 聊天气泡 + 头顶浮字)。 */
+    @LuaMethod(name = "autoDriveNotice", global = true)
+    public static void autoDriveNotice(String key, double isError) {
+        if (key == null || key.isEmpty()) {
+            return;
+        }
+        INSTANCE().enqueueNotice(key, 0, isError != 0.0);
+    }
+
     @LuaMethod(name = "autoDriveGetTargetX", global = true)
     public static double autoDriveGetTargetX() {
         return INSTANCE().getTargetX();

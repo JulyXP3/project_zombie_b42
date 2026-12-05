@@ -62,6 +62,7 @@ import zombie.iso.IsoWorld;
 import zombie.network.ServerOptions;
 import zombie.vehicles.BaseVehicle;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 
 public final class AutoDriveController {
@@ -155,6 +156,14 @@ public final class AutoDriveController {
     // ===== 运行态 =====
     private int state = STATE_IDLE;
     private String messageKey = "";
+    /** 本次导航的终止原因码 (空串 = 仍在导航): Lua 头顶提示据此区分"到达/脱困次数用尽
+     *  被动停车/接管/异常退出"。与 messageKey 分离, 因为 deactivate() 只清状态不清原因。 */
+    private String endReason = "";
+    /** 头顶提示队列 (与自动修理同款呈现, 由 Lua 侧轮询取走): 元素 = {消息键, 参数, 是否错误}。
+     *  setState 只在消息键真变化时入队; 脱困重试/用尽另行入队。取空即清, 不重放。 */
+    private final ArrayDeque<Object[]> notices = new ArrayDeque<>();
+    /** 脱困次数用尽已提示的时刻 (0 = 本轮到顶还没提示过)。 */
+    private long unstickExhaustedAtMs;
     private float targetX;
     private float targetY;
     private ArrayList<float[]> path;        // 世界坐标路点 {x, y}
@@ -473,24 +482,24 @@ public final class AutoDriveController {
                 return manualWiggle(vehicle);   // 战斗攻击: 手动蠕动 (让位原版则 false)
             }
             if (vehicle == null) {
-                deactivate();
+                exitWith("UI_DrivePanel_MsgLostVehicle", "gone");
                 return false;
             }
             // isOperational 对齐 (一百一十二): 注入点上移后激活态会跳过原版这道门,
             // 车辆报废/不operational 时原版是不读键位的 — 我们这里同样退出自动驾驶
             if (!vehicle.isOperational()) {
-                deactivate();
+                exitWith("UI_DrivePanel_MsgVehicleBroken", "broken");
                 return false;
             }
             CarController cc = vehicle.getController();
             if (cc == null) {
-                deactivate();
+                exitWith("UI_DrivePanel_MsgLostVehicle", "no-car");
                 return false;
             }
             // 授权司机判定: 非本地玩家驾驶 (下车/换座) → 天然失效 (§五 自动取消)
             IsoGameCharacter driver = vehicle.getDriver();
             if (!(driver instanceof IsoPlayer) || !((IsoPlayer) driver).isLocalPlayer()) {
-                deactivate();
+                exitWith("UI_DrivePanel_MsgNoDriver", "no-driver");
                 return false;
             }
             lastVehicle = vehicle;   // deactivate 时关 regulator (还玩家干净车况)
@@ -520,7 +529,7 @@ public final class AutoDriveController {
         } catch (Throwable t) {
             // 任何异常都不允许堵死驾驶: 退出接管, 原版路径兜底
             Logger.error("[AutoDrive] tick failed, deactivating", t);
-            deactivate();
+            exitWith("UI_DrivePanel_MsgError", "error");
             return false;
         }
     }
@@ -734,9 +743,11 @@ public final class AutoDriveController {
             ctlSteer = purePursuitSteer(vehicle, absSpeed);   // 边刹边回线 (绕行残留偏移, 仿真 S5)
             if (absSpeed <= 0.4f) {
                 // 裁尾路线: 到达即"已停在最近道路", 用 A 规则提示保留"剩余自行驾驶"语义
-                setState(STATE_ARRIVED, routeEndsAtRoad
+                boolean roadEnd = routeEndsAtRoad;
+                setState(STATE_ARRIVED, roadEnd
                         ? "UI_DrivePanel_MsgRoadEnd" : "UI_DrivePanel_MsgArrived");
                 deactivate();
+                this.endReason = roadEnd ? "road-end" : "arrived";
             }
             return;
         }
@@ -828,6 +839,16 @@ public final class AutoDriveController {
         // (OSC 舵振荡 + UNSTICK 无限循环, 车还被拖离航线 42 格)。
         boolean netFire = netStuck && netUnstickStreak < NET_UNSTICK_MAX;
         boolean speedFire = speedStuck && netUnstickStreak < NET_UNSTICK_MAX;
+        // 脱困次数用尽 (四百八十九 纠错): 触顶后**不是**"车已停下", 而是不再发起新的倒车
+        // 重试 —— 车仍会继续按导航走 / 原地蠕动守着。原先文案写成"车已停下", 实测出现
+        // "提示停车但车自己找到路开走了"的误报。
+        // 触发条件必须绑定"这一次确实想脱困但被上限挡住" (netStuck/speedStuck 为真且
+        // 已触顶), 否则车在正常行驶、streak 还没被重置的窗口里也会谎报一次。
+        if (!speedFire && !netFire && netUnstickStreak >= NET_UNSTICK_MAX
+                && unstickExhaustedAtMs == 0L && (netStuck || speedStuck)) {
+            unstickExhaustedAtMs = now;
+            notify("UI_DrivePanel_MsgUnstickExhausted", netUnstickStreak);
+        }
         if ((speedFire || netFire) && now >= unstickReadyMs) {
             unstickUntilMs = now + UNSTICK_MS;
             unstickReadyMs = unstickUntilMs + UNSTICK_COOLDOWN_MS;
@@ -843,8 +864,10 @@ public final class AutoDriveController {
                 preferTightTierMs = now + PREFER_TIGHT_MS;
             }
             netUnstickStreak++;
+            unstickExhaustedAtMs = 0L;   // 又发起一次新重试 → 下次用尽可再次提示
             DriveDiag.event("UNSTICK", (netFire && !speedStuck ? "net-stuck" : "speed-stuck")
                     + " streak=" + netUnstickStreak);
+            notify("UI_DrivePanel_MsgUnstickRetry", netUnstickStreak);
             if (vehicle.isRegulator()) vehicle.setRegulator(false);
             ctlForward = false;
             ctlBackward = true;
@@ -1107,7 +1130,7 @@ public final class AutoDriveController {
 
     // ===== 执行器 (A 轮 2026-09-11: 原版 regulator 单一执行器, bang-bang 已删) =====
     //
-    // 依据原版语义 (CarController 亲读, analysis/pz_sync_analysis):
+    // 依据原版语义 (CarController 亲读):
     //   • regulator 开 = 低于目标速自动给油 / 高于滑行, control_NoControl **不脱档**
     //     (:441 isRegulator 门控); 关 = 无油门无刹车即强制 N 档 (:441), 刹车也 N (:455)。
     //   • 原版刹车间 regulator 会被游戏自己取消 (:401 isBreak 分支) — 我们不逐帧抢挂,
@@ -2153,10 +2176,48 @@ public final class AutoDriveController {
 
     private void setState(int newState, String statusKey) {
         this.state = newState;
+        boolean changed = statusKey != null && !statusKey.equals(this.messageKey);
         this.messageKey = statusKey;
+        if (newState != STATE_IDLE) {
+            this.endReason = "";   // 重新进入导航态 = 本次导航仍在进行, 清掉上一轮终止原因
+        }
         this.stateSinceMs = System.currentTimeMillis();
         log("state -> " + newState);
         DriveDiag.event("STATE", newState + " " + statusKey);
+        if (changed) {
+            notify(statusKey);
+        }
+    }
+
+    /** 头顶提示入队 (Lua 侧 autoDrivePollNotice 取走, 与自动修理同一套呈现)。
+     *  错误色 = 取消/中止类消息; 状态与到达用正常色。 */
+    private void notify(String key) {
+        notify(key, 0);
+    }
+
+    /** 带数字参数的提示 (翻译占位符 {n}); 参数按值入队, 调用方不必再复位。 */
+    private void notify(String key, int param) {
+        // 只有"停下来了"或"要用户接管"的文案才算错误色; 状态/到达用正常色
+        boolean isError = !"UI_DrivePanel_MsgArrived".equals(key)
+                && !"UI_DrivePanel_MsgRoadEnd".equals(key)
+                && !"UI_DrivePanel_MsgStopped".equals(key);
+        enqueueNotice(key, param, isError);
+    }
+
+    /** 取走一条待显示提示; 无则返回 null。Lua 每帧轮询, 每次取空为止。 */
+    public Object[] pollNotice() {
+        return notices.pollFirst();
+    }
+
+    /** 由 Lua 侧塞入一条提示 (地图上的锚定/清除/继续导航), 与状态机提示共用队列与呈现。 */
+    public void enqueueNotice(String key, int param, boolean isError) {
+        if (key == null || key.isEmpty()) {
+            return;
+        }
+        notices.addLast(new Object[] { key, param, isError });
+        if (notices.size() > 8) {
+            notices.removeFirst();
+        }
     }
 
     /** 世界碰撞豁免开关跟随状态: 目标态与已应用态一致则跳过, 切换时重传已加载 chunk。 */
@@ -2174,8 +2235,27 @@ public final class AutoDriveController {
     }
 
     private void cancel(String msgKey) {
+        boolean changed = msgKey != null && !msgKey.equals(this.messageKey);
         setState(STATE_ARRIVED, msgKey);
+        if (!changed) {
+            notify(msgKey);   // setState 只在键变化时入队; 同键重复取消也要给一次提示
+        }
         deactivate();
+        this.endReason = "cancel";
+    }
+
+    /**
+     * 被动退出 (车辆消失/报废/失控/异常): 与 cancel 一样留下可读消息, 但原因码单独记,
+     * 让头顶提示能说明"为什么停了" — 这些路径原先静默 deactivate, 用户只看到车停下。
+     */
+    private void exitWith(String msgKey, String reason) {
+        boolean changed = msgKey != null && !msgKey.equals(this.messageKey);
+        this.messageKey = msgKey;
+        if (changed) {
+            notify(msgKey);
+        }
+        deactivate();
+        this.endReason = reason;
     }
 
     /**
@@ -2227,9 +2307,20 @@ public final class AutoDriveController {
     // 工具
     // ================================================================
 
-    /** 直接写一条状态消息 (API 前置校验失败时用)。 */
+    /** 直接写一条状态消息 (API 前置校验失败时用)。不导航, 因此不算终止原因。 */
     public void setMessage(String key) {
         this.messageKey = key == null ? "" : key;
+    }
+
+    /** 本次导航的终止原因码: 空串 = 仍在导航; "cancel" = 状态机主动取消;
+     *  "gone"/"broken"/"no-driver"/"no-car"/"error"/"watchdog" = 被动退出。 */
+    public String getEndReason() {
+        return endReason == null ? "" : endReason;
+    }
+
+    /** 脱困重试进度 (头顶提示用): [已用次数, 上限]; 未在脱困返回 {0, NET_UNSTICK_MAX}。 */
+    public int[] getUnstickProgress() {
+        return new int[] { netUnstickStreak, NET_UNSTICK_MAX };
     }
 
     /** 期望速上限 (UI 提示行): 手输 = 用户设定值 (二百零三 起不被脚本 maxSpeed 钳 —
@@ -2323,7 +2414,7 @@ public final class AutoDriveController {
         // 永不消失 (实测), 且下次上车会带旧目标幽灵续驶。
         if (state != STATE_IDLE && lastHandleMs > 0
                 && System.currentTimeMillis() - lastHandleMs > 2000) {
-            deactivate();
+            exitWith("UI_DrivePanel_MsgNoDriver", "watchdog");
         }
         // on-foot 兜底收尾宽限期 (handleControls 只在开车时进)
         if (state == STATE_IDLE && worldNoClipApplied

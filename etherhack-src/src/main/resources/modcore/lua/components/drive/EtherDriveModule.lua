@@ -339,3 +339,41 @@ function EtherDriveCombatModule_addTo(panel)
         placeCheckbox("UI_DriveCombat_NoClip", autoDriveGetCombatNoClip, autoDriveSetCombatNoClip);
     end);
 end
+
+--*********************************************************
+--* 头顶浮动提示 (四百八十一, 用户需求): 与自动修理同款 — HaloTextHelper 在人物
+--* 头顶出字, 绿 = 正常/到达, 红 = 中止或失败; 不走聊天栏。
+--* Java 侧 AutoDriveController 把"状态变化 / 终止原因 / 脱困重试"入队,
+--* 这里按节拍轮询取空 (自动修理是同一套 OnTick + addText 用法)。
+--*********************************************************
+--* 轮询节流 (四百八十七, 用户要求更保守): 消息只会在秒级事件发生, 没必要每帧问 Java。
+--* 250ms 一次 → 每 15 帧才调一次跨界, 提示最迟晚 0.25 秒出现, 肉眼不可辨。
+local DRIVE_NOTICE_POLL_MS = 250;
+local driveNoticeNextMs = 0;
+
+local function driveFloat(key, param, isError)
+    local player = getPlayer();
+    if player == nil or HaloTextHelper == nil then return; end
+    local params = nil;
+    if param ~= nil and param ~= 0 then params = { n = param }; end
+    local color = isError and HaloTextHelper.getColorRed() or HaloTextHelper.getColorGreen();
+    HaloTextHelper.addText(player, tr(key, params), "[col=175,175,175], [/]", color);
+end
+
+local function driveNoticeTick()
+    if type(autoDrivePollNotice) ~= "function" then return; end
+    local now = getTimestampMs();
+    if now < driveNoticeNextMs then return; end
+    driveNoticeNextMs = now + DRIVE_NOTICE_POLL_MS;
+    -- 一次只显示一条: HaloTextHelper 是把新串用分隔符**拼到已有串后面**而不是覆盖,
+    -- 连发多条会挤成一大坨 (实测源码 addText 的 haloStr + separator + text)。
+    -- 剩下的留在 Java 队列里, 下个节拍再取, 天然形成"一条一条往外冒"的节奏。
+    local raw = autoDrivePollNotice();
+    if raw == nil or raw == "" then return; end
+    local key, param, err = string.match(raw, "^(.-)|(%-?%d+)|([01])$");
+    if key ~= nil and key ~= "" then
+        driveFloat(key, tonumber(param) or 0, err == "1");
+    end
+end
+
+Events.OnTick.Add(driveNoticeTick);

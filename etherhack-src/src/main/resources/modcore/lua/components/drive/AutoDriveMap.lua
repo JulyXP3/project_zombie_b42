@@ -38,17 +38,30 @@ rememberHooks(ISWorldMap);
 rememberHooks(ISMap);
 
 --*********************************************************
---* 锚定动作: 调 API, 成功/失败都用玩家 Say 即时反馈 (状态行见驾驶页)
+--* 地图动作的即时反馈 (四百八十八): 统一走人物头顶浮字, 不再用 player:Say。
+--* 原因: Say 会写聊天栏 (ChatManager.showInfoMessage) 且带用户名, 与导航期间
+--* "状态变化走头顶"的口径冲突; 同一次锚定会同时冒出聊天气泡 + 头顶浮字两条。
+--* 复用 AutoDriveController 的提示队列 (autoDrivePollNotice), 由 EtherDriveModule
+--* 的节流轮询统一出字, 这里只负责把"本地动作"也塞进同一条通道。
+--*********************************************************
+local function pushLocalNotice(key, isError)
+    if type(autoDriveNotice) == "function" then
+        autoDriveNotice(key, isError and 1 or 0);
+    end
+end
+
+--*********************************************************
+--* 锚定动作: 调 API, 成功/失败都在头顶给一条 (状态行见驾驶页)
 --*********************************************************
 local function anchorDriveTarget(worldX, worldY)
     if type(autoDriveTarget) ~= "function" then return; end
     local player = getPlayer();
     if player == nil then return; end
     if autoDriveTarget(worldX, worldY) then
-        player:Say(tr("UI_Drive_MapAnchored"));
+        pushLocalNotice("UI_Drive_MapAnchored", false);
     else
         local msgKey = autoDriveGetMessage();
-        player:Say(msgKey ~= nil and msgKey ~= "" and tr(msgKey) or tr("UI_DrivePanel_MsgNoVehicle"));
+        pushLocalNotice(msgKey ~= nil and msgKey ~= "" and msgKey or "UI_DrivePanel_MsgNoVehicle", true);
     end
 end
 
@@ -60,7 +73,7 @@ local function clearDriveRoute()
     local player = getPlayer();
     if player == nil then return; end
     if autoDriveClearRoute() then
-        player:Say(tr("UI_Drive_MapCleared"));
+        pushLocalNotice("UI_Drive_MapCleared", false);
     end
 end
 
@@ -72,10 +85,10 @@ local function resumeDriveRoute()
     local player = getPlayer();
     if player == nil then return; end
     if autoDriveResume() then
-        player:Say(tr("UI_Drive_MapResumed"));
+        pushLocalNotice("UI_Drive_MapResumed", false);
     else
         local msgKey = autoDriveGetMessage();
-        player:Say(msgKey ~= nil and msgKey ~= "" and tr(msgKey) or tr("UI_DrivePanel_MsgNoVehicle"));
+        pushLocalNotice(msgKey ~= nil and msgKey ~= "" and msgKey or "UI_DrivePanel_MsgNoVehicle", true);
     end
 end
 
