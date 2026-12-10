@@ -2,7 +2,21 @@
 
 ## [3.2.9] - Current
 
-- Added: Item Radar is now Tracking, with separate Items and Furniture tabs, lists, and floor settings. Single-player furniture tracking finds nearby moveable furniture already in place.
+- Adjusted: slightly smaller minimap markers; world-map marker sizes and tracking range are unchanged.
+
+- Improved: 360-degree vision takes less work to display without changing its range or update frequency.
+
+- Improved: tracking lines take less work to draw when there are many matches. Lines still prioritize the nearest targets, and minimap markers are unchanged.
+
+- Fixed: some vehicles showed no power, top speed or fluid info. A vehicle with missing parts could cut the whole display pass short, hiding other nearby vehicles as well and making the labels come and go while walking around.
+
+- Fixed: burnt or smashed vehicles no longer appear in vehicle info, the vehicle radar, or the minimap vehicle markers.
+
+- Added: a **Vehicles** mode in Tracking lists every model from the base game and loaded mods; paint jobs of the same model share one row, and a model can be saved to the list even when none are nearby. Lists, floors and display toggles work the same way as in Items mode.
+
+- Added: Item Radar is now Tracking, with separate Items and Furniture tabs, lists, and floor settings. Furniture tracking finds nearby moveable furniture already in place.
+
+- Improved: furniture tracking now also works in multiplayer, with the same controls as in single-player.
 
 - Improved: Tracking and Items (SP) put search above the results and actions below. Tracking help appears only under **Help**, with each feature on a separate line; the footer shows live status. The user confirmed the Tracking layout in game.
 

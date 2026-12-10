@@ -27,8 +27,17 @@ public final class GameItemScanWorld implements ItemScanWorld {
     private final Map<Long,ItemScanColumnStamp> columns=new HashMap<>();
     private final GameFurnitureCatalog furnitureCatalog=new GameFurnitureCatalog();
 
+    /**
+     * 家具扫描在单机与联机客户端都可用: 只读本机已加载格上的摆放对象, 全程不发包。
+     * 联机下家具状态由服务器同步, 放下/搬走的反映可能晚一批 —— 与物品追踪同一口径,
+     * 靠后续复查收敛, 不承诺当帧消失。
+     */
+    public static boolean furnitureUsable(boolean client, boolean server, Object connection){
+        return true;
+    }
     public boolean furnitureAllowed(){
-        return !zombie.network.GameClient.client&&!zombie.network.GameServer.server&&zombie.network.GameClient.connection==null;
+        return furnitureUsable(zombie.network.GameClient.client, zombie.network.GameServer.server,
+                zombie.network.GameClient.connection);
     }
     public String furnitureSprite(Object object){return GameFurnitureCatalog.placedSprite(object);}
     public FurnitureCatalog.Match furniture(String sprite){return furnitureCatalog.match(sprite);}

@@ -6,6 +6,7 @@ import zombie.Lua.LuaManager;
 import zombie.characters.IsoPlayer;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoWorld;
+import modcore.utils.VehicleUtils;
 
 /** One UI-frame snapshot with scalar rows only; world objects never enter the Lua buffer. */
 public final class MapFrameData {
@@ -129,7 +130,10 @@ public final class MapFrameData {
 
         public void vehicles(Writer out) {
             for (var vehicle : cell().getVehicles()) {
-                if (vehicle != null) out.vehicle(vehicle.getX(), vehicle.getY(), vehicle.getScriptName());
+                // 烧毁/撞毁残骸只是空壳, 与 ESP 载具显示同一口径, 不进小地图载具层
+                if (vehicle != null && !VehicleUtils.isWreck(vehicle)) {
+                    out.vehicle(vehicle.getX(), vehicle.getY(), vehicle.getScriptName());
+                }
             }
         }
 

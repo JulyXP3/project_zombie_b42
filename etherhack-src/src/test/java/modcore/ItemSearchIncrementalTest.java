@@ -331,6 +331,69 @@ class ItemSearchIncrementalTest {
         assertArrayEquals(new Object[]{true,0.0,false,true}, result);
     }
 
+    @Test
+    void denseWorldMarkersKeepTheNearestSixtyWithoutSortingTheWholeSet() throws Exception {
+        Object[] result = worldRenderRuntime().execute("""
+                local hits={marker(500)}
+                for i=128,1,-1 do hits[#hits+1]=marker(100+i) end
+                EtherItemSearch.results=hits
+                local largestSort=0
+                local sort=table.sort
+                table.sort=function(rows,compare)
+                    largestSort=math.max(largestSort,#rows)
+                    return sort(rows,compare)
+                end
+                local first=drawWorldLines()
+                player.x=230
+                local moved=drawWorldLines()
+                local nearest=true
+                for i=1,60 do
+                    nearest=nearest and first[i]==100.5+i and moved[i]==229.5-i
+                end
+                return #first,#moved,nearest,#hits,largestSort<=60
+                """);
+        assertArrayEquals(new Object[]{60.0, 60.0, true, 129.0, true}, result);
+    }
+
+    @Test
+    void worldMarkersAtTheLimitKeepInputOrderAndOffscreenLines() throws Exception {
+        Object[] result = worldRenderRuntime().execute("""
+                local hits={marker(239),marker(500)}
+                for i=1,59 do hits[#hits+1]=marker(100+i) end
+                EtherItemSearch.results=hits
+                local drawn=drawWorldLines()
+                return #drawn,drawn[1],drawn[2],drawn[60]
+                """);
+        assertArrayEquals(new Object[]{60.0, 239.5, 101.5, 159.5}, result);
+    }
+
+    private static LuaTestRuntime worldRenderRuntime() throws Exception {
+        LuaTestRuntime lua = runtime();
+        lua.execute("""
+                UIMap.drawItemEsp=true
+                EtherItemSearch._worldProbe=true
+                local function zero() return 0 end
+                local core={getZoom=function() return 1 end, getScreenWidth=function() return 200 end,
+                    getScreenHeight=function() return 200 end}
+                function getCore() return core end
+                Core={getTileScale=function() return 2 end}
+                IsoUtils={XToScreen=function(x) return x end, YToScreen=function(x,y) return y end}
+                IsoCamera={getOffX=zero, getOffY=zero}
+                UIFont={Small=1}
+                local text={MeasureStringX=zero, DrawString=function() end}
+                function getTextManager() return text end
+                local drawn
+                function etherDrawThinLine(x) drawn[#drawn+1]=x end
+                function marker(x) return {x=x,y=100,z=0,name="Axe",count=1,label="Axe x1"} end
+                function drawWorldLines()
+                    drawn={}
+                    Events.OnPostUIDraw.fire()
+                    return drawn
+                end
+                """);
+        return lua;
+    }
+
     private static LuaTestRuntime runtime() throws Exception {
         return ItemSearchTestRuntime.create();
     }

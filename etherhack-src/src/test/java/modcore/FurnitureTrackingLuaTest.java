@@ -53,7 +53,7 @@ class FurnitureTrackingLuaTest {
         assertArrayEquals(new Object[]{"Cubicle","unknown_1;office_4","Base.Axe",2.0,0.0,0.0},got);
     }
 
-    @Test void disablingTheLastFurnitureDisplayCancelsAndNetworkEntryClearsIt() throws Exception {
+    @Test void disablingTheLastFurnitureDisplayCancelsAndMultiplayerKeepsItUsable() throws Exception {
         Object[] got = runtime().execute("""
                 if type(panel.setTrackingMode) ~= "function" then return "missing mode tabs" end
                 panel:setTrackingMode("furniture"); panel:updateFurnitureCatalog()
@@ -62,13 +62,14 @@ class FurnitureTrackingLuaTest {
                 panel:onShowMapToggled(false)
                 local paused=itemScanStep(pending,3).state
                 panel:onShowMapToggled(true); finish()
+                -- 联机不再使家具模式失效: 切走后仍能切回并继续追踪
                 multiplayer=true
-                local hidden=not EtherItemSearch.isMinimapEnabled()
+                local stillOn=EtherItemSearch.isMinimapEnabled()
+                local switchedBack=panel:setTrackingMode("furniture")
                 tick()
-                local blocked=not panel:setTrackingMode("furniture")
-                return paused, hidden, EtherItemSearch.results == nil, EtherItemSearch.mode, blocked, UIMap.drawItems
+                return paused, stillOn, switchedBack, EtherItemSearch.mode, UIMap.drawItems
                 """);
-        assertArrayEquals(new Object[]{"cancelled",true,true,"items",true,false},got);
+        assertArrayEquals(new Object[]{"cancelled",true,true,"furniture",false},got);
     }
 
     @Test void rebuiltPanelKeepsTheSelectedTargetAndItsSearchText() throws Exception {

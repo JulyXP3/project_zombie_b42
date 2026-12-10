@@ -58,7 +58,7 @@ final class ItemScanLuaWorld implements ItemScanWorld {
     public Object floorItem(Object o){return invoke(o,"getItem");} public List<?> items(Object c){return view(invoke(c,"getItems"));}
     public String fullType(Object i){return (String)invoke(i,"getFullType");} public String shortType(Object i){return (String)invoke(i,"getType");}
     public String name(Object i){return (String)invoke(i,"getDisplayName");} public boolean isBag(Object i){return Boolean.TRUE.equals(invoke(i,"IsInventoryContainer"));}
-    public boolean furnitureAllowed(){return !Boolean.TRUE.equals(global("isMultiplayer"));}
+    public boolean furnitureAllowed(){return true;}
     public String furnitureSprite(Object o){return (String)((KahluaTable)o).rawget("sprite");}
     public modcore.radar.FurnitureCatalog.Match furniture(String id){
         if (!(lua.environment.rawget("furnitureMetadata") instanceof KahluaTable data) || !(data.rawget(id) instanceof KahluaTable row)) return null;

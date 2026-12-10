@@ -3,8 +3,8 @@ require "ISUI/ISPanel"
 EtherRadarPanel = ISPanel:derive("EtherRadarPanel");
 
 local fontHeightSmall = getTextManager():getFontHeight(UIFont.Small)
-local modes = {"items", "furniture"}
-local modeTitles = {items="UI_Tracking_Items", furniture="UI_Tracking_Furniture"}
+local modes = {"items", "furniture", "vehicles"}
+local modeTitles = {items="UI_Tracking_Items", furniture="UI_Tracking_Furniture", vehicles="UI_Tracking_Vehicles"}
 local layerTitles = {"UI_RadarPanel_LayerAll", "UI_RadarPanel_LayerPM2", "UI_RadarPanel_LayerCurrent"}
 local scanPhases = {
     coverage="UI_RadarPanel_PhaseCoverage", copy="UI_RadarPanel_PhaseCopy", prune="UI_RadarPanel_PhasePrune",
@@ -17,6 +17,7 @@ local CHECK_W, CHECK_HIT_W = 16, 22;
 local function fullId(item)
     if item == nil then return nil end
     if type(item) == "table" and item.full ~= nil then return item.full end
+    if type(item) == "table" and item.key ~= nil then return item.key end
     return item:getFullName();
 end
 
@@ -58,7 +59,7 @@ function EtherRadarPanel:refreshHelp(status)
     local list = self.helpView;
     local scroll = self.helpMode == self.mode and list:getYScroll() or 0;
     self.helpMode, self.helpStatus = self.mode, status;
-    local key = self.mode == "furniture" and "UI_Tracking_Hint" or "UI_RadarPanel_Hint";
+    local key = self.mode == "furniture" and "UI_Tracking_Hint" or self.mode == "vehicles" and "UI_Tracking_VehicleHint" or "UI_RadarPanel_Hint";
     local text = tr(key);
     if status ~= nil and status ~= "" then text = text .. "\n\n" .. status; end
     list:clear();
@@ -109,12 +110,14 @@ function EtherRadarPanel:render()
         self:restoreModeView(EtherItemSearch.mode);
     end
     self:updateFurnitureCatalog();
+    self:updateVehicleCatalog();
     local view = EtherItemSearch.views[self.mode];
     if view ~= nil then view.scroll = self.datas:getYScroll(); end
     self.showCb:setCheked(EtherItemSearch.isMinimapEnabled());
     self.espCb:setCheked(EtherItemSearch.isWorldEnabled());
     self:updateScanStatus();
     local status = self.statusText;
+    if status == nil and self.mode == "vehicles" then status = self:vehicleStatus(); end
     if status ~= nil and self.mode == "furniture" and self:trackingActive() then
         local watch = self:watchlist();
         local _, count = self:furnitureWatchTargets();
@@ -162,6 +165,8 @@ function EtherRadarPanel:applyFilter(selected)
     local name = string.lower(self.searchName:getInternalText() or "");
     local id = string.lower(self.searchId:getInternalText() or "");
     if self.mode == "furniture" then selected = self.furnitureSelection; end
+    if self.mode == "vehicles" then selected = self.vehicleSelection; end
+    local vehicles = self.mode == "vehicles";
     self.datas:clear();
     self.totalResult = 0;
     for _, row in ipairs(self.fullList or {}) do
@@ -170,12 +175,19 @@ function EtherRadarPanel:applyFilter(selected)
         if okName and okId then
             self.datas:addItem(row.name, row.item or row);
             self.totalResult = self.totalResult + 1;
-            if row.full == selected then self.datas.selected = self.totalResult; end
+            if selected ~= nil and (vehicles and row.key or row.full) == selected then self.datas.selected = self.totalResult; end
         end
     end
 end
 
 function EtherRadarPanel:watchlist()
+    if self.mode == "vehicles" then
+        if self.vehicleWatchlist == nil then
+            self.vehicleWatchlist = EtherWatchlist.new();
+            self.vehicleWatchlist.load(getVehicleWatchlist());
+        end
+        return self.vehicleWatchlist;
+    end
     if self.mode ~= "furniture" then return EtherWatchlist end
     if self.furnitureWatchlist == nil then
         self.furnitureWatchlist = EtherWatchlist.new();
@@ -198,6 +210,18 @@ function EtherRadarPanel:furnitureWatchTargets()
     return targets,count;
 end
 
+function EtherRadarPanel:vehicleTargets()
+    local watch = self:watchlist();
+    if watch.count() > 0 then return watch.targets(), watch.count(); end
+    -- 临时勾选优先于当前选中行; 过滤后看不见的勾选仍有效 (与物品模式清单口径一致)
+    local targets, count = {}, 0;
+    for key in pairs(self.datas.checked or {}) do targets[key], count = true, count + 1; end
+    if count > 0 then return targets, count; end
+    local selected = self.vehicleSelection;
+    if selected ~= nil then return {[selected]=true}, 1; end
+    return nil, 0;
+end
+
 function EtherRadarPanel:trackingTargets()
     if self.mode == "furniture" then
         local targets,count = self:furnitureWatchTargets();
@@ -206,6 +230,7 @@ function EtherRadarPanel:trackingTargets()
         if selected ~= nil then return {[selected.full]=true}, 1 end
         return nil,0;
     end
+    if self.mode == "vehicles" then return self:vehicleTargets(); end
     if EtherWatchlist.count() > 0 then return EtherWatchlist.targets(), EtherWatchlist.count() end
     local data = self.datas or {};
     local items = data.items or {};
@@ -222,8 +247,13 @@ end
 
 function EtherRadarPanel:saveModeView()
     local mode = self.mode or "items";
-    local selected = self.datas.items[self.datas.selected or 0];
-    local id = mode == "furniture" and self.furnitureSelection or (selected and fullId(selected.item));
+    local id;
+    if mode == "furniture" then id = self.furnitureSelection;
+    elseif mode == "vehicles" then id = self.vehicleSelection;
+    else
+        local selected = self.datas.items[self.datas.selected or 0];
+        id = selected and fullId(selected.item);
+    end
     EtherItemSearch.views[mode] = {name=self.searchName:getInternalText(), id=self.searchId:getInternalText(),
         selected=id, checked=self.datas.checked, scroll=self.datas:getYScroll()};
 end
@@ -231,7 +261,7 @@ end
 function EtherRadarPanel:restoreModeView(mode)
     if self.viewSession ~= EtherItemSearch.views then
         self.viewSession = EtherItemSearch.views;
-        self.furnitureWatchlist,self.furnitureCatalog = nil,nil;
+        self.furnitureWatchlist,self.furnitureCatalog,self.vehicleWatchlist = nil,nil,nil;
         if EtherWatchlistPopup ~= nil and EtherWatchlistPopup.instance ~= nil then EtherWatchlistPopup.instance:close(); end
     end
     self.mode = mode;
@@ -247,6 +277,13 @@ function EtherRadarPanel:restoreModeView(mode)
         self.furnitureSelection = view.selected;
         self.fullList = self.furnitureCatalog and self.furnitureCatalog.rows or {};
         if self.furnitureCatalog == nil then self.statusText = tr("UI_Tracking_CatalogLoading"); end
+    elseif mode == "vehicles" then
+        self.vehicleSelection = view.selected;
+        EtherItemSearch.setVehicleCatalogPanel(self);
+        if EtherItemSearch.vehicleRows == nil and EtherItemSearch.vehicleAvailable() then
+            EtherItemSearch.vehicleTick(getPlayer());
+        end
+        self.fullList = EtherItemSearch.vehicleRows or {};
     else
         self.fullList = self.itemList or {};
     end
@@ -259,14 +296,25 @@ end
 function EtherRadarPanel:setTrackingMode(mode)
     if mode == (self.mode or "items") and mode == EtherItemSearch.mode then return true end
     if mode == "furniture" and not EtherItemSearch.furnitureAvailable() then
-        self.statusText = tr("UI_Tracking_SinglePlayer");
+        self.statusText = tr("UI_Tracking_FurnitureUnavailable");
         return false;
     end
+    if mode == "vehicles" and not EtherItemSearch.vehicleAvailable() then return false; end
     self:saveModeView();
     if not EtherItemSearch.setMode(mode) then return false end
     if EtherWatchlistPopup ~= nil and EtherWatchlistPopup.instance ~= nil then EtherWatchlistPopup.instance:close(); end
     self:restoreModeView(mode);
+    if mode == "vehicles" then
+        EtherItemSearch.setVehicleTargets((self:trackingTargets()));
+    end
     return true;
+end
+
+function EtherRadarPanel:updateVehicleCatalog()
+    local rows = EtherItemSearch.vehicleRows;
+    if self.mode ~= "vehicles" or rows == nil or rows == self.fullList then return; end
+    self.fullList = rows;
+    self:applyFilter();
 end
 
 function EtherRadarPanel:updateFurnitureCatalog()
@@ -297,13 +345,15 @@ end
 function EtherRadarPanel:drawDatas(y, item, alt)
     if y + self:getYScroll() + self.itemheight < 0 or y + self:getYScroll() >= self.height then return y + self.itemheight end
     EtherTheme.drawRowUnderlay(self, y, self.selected == item.index, alt, self.itemheight);
-    local full = fullId(item.item);
+    local row = item.item;
+    local full = fullId(row);
     local tex = checkTexture(full ~= nil and self.checked[full] ~= nil);
     if tex then self:drawTextureScaled(tex, 3, y + (self.itemheight - CHECK_W) / 2, CHECK_W, CHECK_W, 1, 1, 1, 1); end
-    local furniture = type(item.item) == "table" and item.item.full ~= nil;
-    local text = furniture and (item.text .. "  [" .. full .. "]") or item.text;
-    self:drawText(text, furniture and 25 or 44, y + 4, EtherTheme.text.r, EtherTheme.text.g, EtherTheme.text.b, 0.9, self.font);
-    local texture = not furniture and EtherTheme.itemTexture(item.item);
+    local furniture = type(row) == "table" and row.full ~= nil;
+    local model = type(row) == "table" and row.key ~= nil;
+    local text = (furniture or model) and (item.text .. "  [" .. full .. "]") or item.text;
+    self:drawText(text, (furniture or model) and 25 or 44, y + 4, EtherTheme.text.r, EtherTheme.text.g, EtherTheme.text.b, 0.9, self.font);
+    local texture = not furniture and not model and EtherTheme.itemTexture(row);
     if texture then
         self:drawTextureScaledAspect2(texture, 23, y + (self.itemheight - fontHeightSmall) / 2,
             fontHeightSmall, fontHeightSmall, 1, 1, 1, 1);
@@ -327,6 +377,7 @@ function EtherRadarPanel:setScanResult(n)
 end
 
 function EtherRadarPanel:updateScanStatus()
+    if self.mode == "vehicles" then return; end
     if not self:trackingActive() then return end
     local frame = EtherItemSearch.progress;if frame == nil then return end
     if frame.state == "running" then
@@ -350,8 +401,35 @@ function EtherRadarPanel:ensureScan()
     return true;
 end
 
+function EtherRadarPanel:vehicleStatus()
+    local _, count = self:trackingTargets();
+    if count == 0 then return tr("UI_Tracking_SelectVehicle"); end
+    if not self:trackingActive() then return tr("UI_Tracking_VehicleIdle", { count = count }); end
+    local hits = EtherItemSearch.results or {};
+    local n = #hits;
+    if n == 0 then return tr("UI_Tracking_VehicleGone"); end
+    local nearest;
+    local player = getPlayer();
+    if player ~= nil then
+        local px, py = player:getX(), player:getY();
+        for _, hit in ipairs(hits) do
+            local d = math.sqrt((hit.x - px) ^ 2 + (hit.y - py) ^ 2);
+            if nearest == nil or d < nearest then nearest = d; end
+        end
+    end
+    local label = count > 1 and tr("UI_Tracking_VehicleMany", { count = count }) or (hits[1].name or "");
+    return tr("UI_Tracking_VehicleStatus", { name = label, count = n, dist = math.floor((nearest or 0) + 0.5) });
+end
+
 function EtherRadarPanel:onDisplayToggled(checked, setter)
-    if self.mode == "furniture" then
+    if self.mode == "vehicles" then
+        if checked then
+            local targets, count = self:trackingTargets();
+            if count == 0 then self.statusText = tr("UI_Tracking_SelectVehicle"); return end
+            EtherItemSearch.setVehicleTargets(targets);
+        end
+        setter(checked);
+    elseif self.mode == "furniture" then
         if checked then
             if self.furnitureCatalog == nil then
                 self.statusText = tr(self.catalogStopped and "UI_Tracking_CatalogError" or "UI_Tracking_CatalogLoading"); return;
@@ -383,6 +461,7 @@ end
 function EtherRadarPanel:cycleLayerMode()
     EtherItemSearch.setLayerMode((EtherItemSearch.getLayerMode() + 1) % 3);
     self:refreshLayerLabel();
+    if self.mode == "vehicles" then return; end
     if self:trackingActive() and EtherItemSearch.lastTargets ~= nil then
         EtherItemSearch.setTrackingTargets((self:trackingTargets()));
         self:ensureScan();
@@ -412,10 +491,14 @@ end
 function EtherRadarPanel:onWatchlistChanged()
     local watch = self:watchlist();
     if self.mode == "furniture" then setFurnitureWatchlist(watch.encode());
+    elseif self.mode == "vehicles" then setVehicleWatchlist(watch.encode());
     elseif type(setWatchlist) == "function" then setWatchlist(watch.encode()); end
     self:refreshWatchLabel();
     local targets, count = self:trackingTargets();
-    if self.mode == "furniture" then
+    if self.mode == "vehicles" then
+        EtherItemSearch.setVehicleTargets(targets);
+        self.statusText = count == 0 and tr("UI_Tracking_SelectVehicle") or nil;
+    elseif self.mode == "furniture" then
         EtherItemSearch.updateFurnitureTargets(targets);
         if count == 0 then self.statusText = tr("UI_Tracking_SelectFurniture"); end
     elseif not self:trackingActive() or count == 0 then
@@ -450,27 +533,46 @@ function EtherRadarPanel:openWatchlist()
             local row = self.furnitureCatalog and self.furnitureCatalog.bySprite[id];
             return row and row.name or tr("UI_Tracking_Unavailable", {id=id});
         end;
+    elseif self.mode == "vehicles" then
+        -- 清单存车型键 (Base.Van); 弹窗按当前已加载行翻显示名, 未加载的显示键本身
+        nameFor = function(id)
+            for _, row in ipairs(EtherItemSearch.vehicleRows or {}) do
+                if row.key == id then return row.name; end
+            end
+            return id;
+        end
     end
     EtherWatchlistPopup.open(function() self:onWatchlistChanged(); end, self:watchlist(), nameFor);
 end
 
+function EtherRadarPanel:selectVehicle(key)
+    if self.mode ~= "vehicles" then return end
+    self.vehicleSelection = key;
+    self:saveModeView();
+    self.statusText = nil;
+    EtherItemSearch.setVehicleTargets((self:trackingTargets()));
+end
+
 function EtherRadarPanel.onListMouseDown(panel, list, x, y)
     local row = list:rowAt(x, y);
-    if row >= 1 and row <= #list.items then
-        local entry = list.items[row];
-        local id = fullId(entry.item);
-        if x <= CHECK_HIT_W and id ~= nil then
-            if list.checked[id] ~= nil then list.checked[id] = nil;
-            else
-                list.checked[id] = entry.text or id;
-                list.selected = row;
-                panel:selectFurniture(id);
-            end
-            return true;
+    local entry = list.items[row];
+    local vehicles = panel.mode == "vehicles";
+    local id = entry and fullId(entry.item);
+    if x <= CHECK_HIT_W and id ~= nil then
+        if list.checked[id] ~= nil then
+            list.checked[id] = nil;
+            if vehicles then EtherItemSearch.setVehicleTargets((panel:trackingTargets())); end
+        else
+            list.checked[id] = entry.text or id;
+            list.selected = row;
+            if vehicles then panel:selectVehicle(id); else panel:selectFurniture(id); end
         end
+        return true;
     end
     ISScrollingListBox.onMouseDown(list, x, y);
-    if row >= 1 and row <= #list.items then panel:selectFurniture(fullId(list.items[row].item)); end
+    if id ~= nil then
+        if vehicles then panel:selectVehicle(id); else panel:selectFurniture(id); end
+    end
     return true;
 end
 
@@ -526,10 +628,12 @@ function EtherRadarPanel:createChildren()
     local actY = self.height - PAD - actH;
     local tabsY = actY + IP;
     local btnY = tabsY + ctrlH + GAP;
+    -- 页签行: 三个模式 + 说明 = 4 等宽; 操作行: 3 个按钮, 列位置各自对齐
+    local tabW = math.floor((innerW - GAP * 3) / 4);
     local btnW = math.floor((innerW - GAP * 2) / 3);
     for i, mode in ipairs(modes) do
         local modeId = mode;
-        local tab = button(self, innerX + (i-1) * (btnW + GAP), tabsY, btnW, getTranslate(modeTitles[modeId]),
+        local tab = button(self, innerX + (i-1) * (tabW + GAP), tabsY, tabW, getTranslate(modeTitles[modeId]),
             function() self:setTrackingMode(modeId); end);
         tab.render = function(b)
             UIButton.render(b);
@@ -539,7 +643,7 @@ function EtherRadarPanel:createChildren()
             end
         end;
     end
-    self.helpBtn = button(self, innerX + (btnW + GAP) * 2, tabsY, btnW, getTranslate("UI_Tracking_Help"), function() self:toggleHelp(); end);
+    self.helpBtn = button(self, innerX + (tabW + GAP) * 3, tabsY, tabW, getTranslate("UI_Tracking_Help"), function() self:toggleHelp(); end);
     self.addBtn = button(self, innerX, btnY, btnW, getTranslate("UI_RadarPanel_AddToList"), function() self:addCheckedToWatchlist(); end);
     self.listBtn = button(self, innerX + btnW + GAP, btnY, btnW, tr("UI_RadarPanel_OpenList", {n=0}), function() self:openWatchlist(); end);
     self.layerBtn = button(self, innerX + (btnW + GAP) * 2, btnY, btnW, EtherRadarPanel.layerModeTitle(), function() self:cycleLayerMode(); end);
@@ -577,5 +681,13 @@ function EtherRadarPanel:new(x, y, width, height)
     o.moveWithMouse = true;
     o.workInGameText = getTranslate("UI_RadarPanel_WorkInGame");
     o.localPlayer = getPlayer();
+    o.vehicleSelection = nil;
     return o;
+end
+
+function EtherRadarPanel:setVisible(visible)
+    ISPanel.setVisible(self, visible);
+    if EtherItemSearch.mode == "vehicles" then
+        EtherItemSearch.setVehicleCatalogPanel(visible and self or nil);
+    end
 end

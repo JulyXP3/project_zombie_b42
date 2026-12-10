@@ -15,6 +15,11 @@ EtherItemSearch.results, EtherItemSearch.lastTargets, EtherItemSearch.progress =
 EtherItemSearch.mode, EtherItemSearch.views = "items", {};
 local furnitureMap, furnitureLines = false, false;
 local furnitureTargets, itemTargets;
+local vehicleMap, vehicleLines = false, false;
+local vehicleTargets, vehicleFrame, vehicleCatalogPanel, vehicleError;
+EtherItemSearch.vehicleRows = nil;
+local VEHICLE_COLLECT_MS = 100;
+local vehicleNextCollectMs = 0;
 EtherItemSearch.radius, EtherItemSearch.stepBudgetMs = 56, 3;
 EtherItemSearch.debounceMs, EtherItemSearch.maxDebounceMs = 250, 1000;
 EtherItemSearch.moveRefreshTiles, EtherItemSearch.moveRefreshMs = 2, 1000;
@@ -46,27 +51,38 @@ local function furnitureInSession()
 end
 function EtherItemSearch.isMinimapEnabled()
     if EtherItemSearch.mode == "furniture" then return furnitureMap and furnitureInSession(); end
+    if EtherItemSearch.mode == "vehicles" then return vehicleMap and EtherItemSearch.vehicleAvailable(); end
     return UIMap ~= nil and UIMap.drawItems == true;
 end
 function EtherItemSearch.isWorldEnabled()
     if EtherItemSearch.mode == "furniture" then return furnitureLines and furnitureInSession(); end
+    if EtherItemSearch.mode == "vehicles" then return vehicleLines and EtherItemSearch.vehicleAvailable(); end
     return UIMap ~= nil and UIMap.drawItemEsp == true;
 end
 function EtherItemSearch.getLayerMode()
     if EtherItemSearch.mode == "furniture" then
         return type(getFurnitureScanLayerMode) == "function" and getFurnitureScanLayerMode() or 2;
     end
+    if EtherItemSearch.mode == "vehicles" then
+        return type(getVehicleScanLayerMode) == "function" and getVehicleScanLayerMode() or 0;
+    end
     return EtherItemSearch.layerMode or 0;
 end
 function EtherItemSearch.setLayerMode(mode)
     if EtherItemSearch.mode == "furniture" then
         setFurnitureScanLayerMode(mode);
-    else
+    elseif EtherItemSearch.mode == "vehicles" then
+        setVehicleScanLayerMode(mode);
+        EtherItemSearch.results = nil;
+        vehicleNextCollectMs = 0;    else
         EtherItemSearch.layerMode = mode;
         if type(setItemScanLayerMode) == "function" then setItemScanLayerMode(mode); end
     end
 end
 local function enabled() return EtherItemSearch.isMinimapEnabled() or EtherItemSearch.isWorldEnabled(); end
+function EtherItemSearch.vehicleAvailable()
+    return type(vehicleTrackCollect) == "function" and getPlayer() ~= nil and getCell() ~= nil;
+end
 local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge; end
 local function tr(key) if type(getTranslate) == "function" then return getTranslate(key); end return key; end
 local floorLabels, floorNumberText, basementNumberText = {}, nil, nil;
@@ -364,14 +380,16 @@ end
 local function onPlayerUpdate(player)
     installPickupObservers(); -- Vanilla action classes may have loaded after this module.
     local current, cell = getPlayer(), getCell();
-    if EtherItemSearch.mode == "furniture" and (not EtherItemSearch.furnitureAvailable()
-            or current ~= sessionPlayer or cell ~= sessionCell) then
+    local changedWorld = current ~= sessionPlayer or cell ~= sessionCell;
+    if (EtherItemSearch.mode == "furniture" and (changedWorld or not EtherItemSearch.furnitureAvailable()))
+            or (changedWorld and sessionCell ~= nil and EtherItemSearch.mode == "vehicles") then
         EtherItemSearch.resetTrackingSession();
     end
     if current ~= sessionPlayer or cell ~= sessionCell then
         EtherItemSearch.clear();sessionPlayer,sessionCell = current,cell;
     end
     if player == nil or player ~= current then return; end
+    if EtherItemSearch.mode == "vehicles" then EtherItemSearch.vehicleTick(player); return; end
     EtherItemSearch.stepScan();
     if not enabled() or EtherItemSearch.lastTargets == nil or EtherItemSearch._failed then return; end
     if EtherItemSearch.mode == "items" then
@@ -408,6 +426,37 @@ function EtherItemSearch.clear()
     EtherItemSearch.resultVersion, EtherItemSearch.resultCollectedAt = nil,nil;
     sessionPlayer,sessionCell = nil,nil;
 end
+function EtherItemSearch.vehicleTick(player)
+    local now = getTimestampMs();
+    local collectCatalog = EtherItemSearch.vehicleRows == nil and vehicleCatalogPanel ~= nil
+        and vehicleCatalogPanel:isReallyVisible();
+    local collectHits = vehicleTargets ~= nil and enabled() and now >= vehicleNextCollectMs;
+    if not collectCatalog and not collectHits then return; end
+    if collectHits then vehicleNextCollectMs = now + VEHICLE_COLLECT_MS; end
+    if vehicleFrame == nil then vehicleFrame = {}; end
+    local ok, err = pcall(vehicleTrackCollect, vehicleFrame, collectHits and vehicleTargets or nil,
+        EtherItemSearch.getLayerMode(), collectCatalog, player:getX(), player:getY(), player:getZ());
+    if not ok then
+        if vehicleError ~= tostring(err) then
+            vehicleError = tostring(err);
+            print("[modcore] 载具采集失败: " .. vehicleError);
+        end
+        if collectHits then EtherItemSearch.results = nil; end
+        return;
+    end
+    if collectCatalog then
+        EtherItemSearch.vehicleRows = vehicleFrame.rows;
+    end
+    if collectHits then
+        local hits = vehicleFrame.hits;
+        for _, hit in ipairs(hits) do hit.count, hit.label = 1, hit.name; end
+        EtherItemSearch.results = hits;
+    end
+end
+
+function EtherItemSearch.setVehicleCatalogPanel(panel)
+    vehicleCatalogPanel = panel;
+end
 -- Preserve a paused selection in this world, while invalidating its old request and visible snapshot.
 function EtherItemSearch.setTrackingTargets(targets)
     local copied = copyTargets(targets);
@@ -419,19 +468,24 @@ function EtherItemSearch.setTrackingTargets(targets)
 end
 local function displayTargets()
     if EtherItemSearch.mode == "furniture" then return furnitureTargets; end
+    if EtherItemSearch.mode == "vehicles" then return vehicleTargets; end
     if EtherWatchlist ~= nil and EtherWatchlist.count() > 0 then return EtherWatchlist.targets(); end
     return EtherItemSearch.lastTargets or itemTargets;
 end
 function EtherItemSearch.setMode(mode)
     if mode == "furniture" and (not EtherItemSearch.furnitureAvailable() or getPlayer() == nil or getCell() == nil) then return false; end
+    if mode == "vehicles" and not EtherItemSearch.vehicleAvailable() then return false; end
     if mode == EtherItemSearch.mode then return true; end
+    if EtherItemSearch.mode == "vehicles" then
+        EtherItemSearch.setVehicleCatalogPanel(nil);
+    end
     if EtherItemSearch.mode == "items" then itemTargets = EtherItemSearch.lastTargets; end
     EtherItemSearch.clear();
     EtherItemSearch.mode = mode;
     sessionPlayer,sessionCell = getPlayer(),getCell();
     local targets = displayTargets();
     if mode == "items" then itemTargets=nil; EtherItemSearch.lastTargets=targets; end
-    if enabled() and targets ~= nil then EtherItemSearch.startScan(targets,true,nil); end
+    if mode ~= "vehicles" and enabled() and targets ~= nil then EtherItemSearch.startScan(targets,true,nil); end
     return true;
 end
 function EtherItemSearch.updateFurnitureTargets(targets)
@@ -442,14 +496,29 @@ function EtherItemSearch.updateFurnitureTargets(targets)
     sessionPlayer,sessionCell = getPlayer(),getCell();
     if enabled() and furnitureTargets ~= nil then EtherItemSearch.startScan(furnitureTargets,true,nil); end
 end
+function EtherItemSearch.setVehicleTargets(targets)
+    local copied = targets ~= nil and copyTargets(targets) or nil;
+    local hasAny = false;
+    for _ in pairs(copied or {}) do hasAny = true; break; end
+    if not hasAny then copied = nil; end
+    if vehicleTargets == copied or (vehicleTargets ~= nil and copied ~= nil and targetsEqual(vehicleTargets, copied)) then return; end
+    vehicleTargets = copied;
+    EtherItemSearch.results = nil;
+    vehicleNextCollectMs = 0;
+end
 function EtherItemSearch.resetTrackingSession()
     EtherItemSearch.clear();
     EtherItemSearch.mode = "items";
     itemTargets,furnitureTargets = nil,nil;
     furnitureMap,furnitureLines = false,false;
+    vehicleMap,vehicleLines = false,false;
+    vehicleTargets,vehicleFrame,vehicleCatalogPanel,vehicleError = nil,nil,nil,nil;
+    vehicleNextCollectMs = 0;
+    EtherItemSearch.vehicleRows = nil;
     EtherItemSearch.views = {};
 end
 local function resumeTracking(wasEnabled, requestHandle)
+    if EtherItemSearch.mode == "vehicles" then return; end
     if enabled() and (not wasEnabled or EtherItemSearch._failed) then
         local targets = displayTargets();
         if targets == nil then return; end
@@ -468,6 +537,10 @@ function EtherItemSearch.setMinimapEnabled(value,requestHandle)
     if EtherItemSearch.mode == "furniture" then
         furnitureMap = value and furnitureTargets ~= nil and EtherItemSearch.furnitureAvailable();
         if not enabled() then EtherItemSearch.clear();sessionPlayer,sessionCell=getPlayer(),getCell(); end
+    elseif EtherItemSearch.mode == "vehicles" then
+        vehicleMap = value and vehicleTargets ~= nil and EtherItemSearch.vehicleAvailable();
+        if not enabled() then EtherItemSearch.results = nil;
+        elseif not wasEnabled then vehicleNextCollectMs = 0; end
     else
         UIMap.drawItems = value;setMapDrawItems(value);
     end
@@ -479,6 +552,10 @@ function EtherItemSearch.setItemEspEnabled(value,requestHandle)
     if EtherItemSearch.mode == "furniture" then
         furnitureLines = value and furnitureTargets ~= nil and EtherItemSearch.furnitureAvailable();
         if not enabled() then EtherItemSearch.clear();sessionPlayer,sessionCell=getPlayer(),getCell(); end
+    elseif EtherItemSearch.mode == "vehicles" then
+        vehicleLines = value and vehicleTargets ~= nil and EtherItemSearch.vehicleAvailable();
+        if not enabled() then EtherItemSearch.results = nil;
+        elseif not wasEnabled then vehicleNextCollectMs = 0; end
     else
         UIMap.drawItemEsp = value;
     end
@@ -508,17 +585,31 @@ end
 --*       同一事件; 原版 LastStand/TutorialSetup 有 Lua 订阅先例, 无需任何面板
 --* 投影: IsoUtils.XToScreen/YToScreen + getZoom/相机偏移/瓦片高度修正,
 --*       与 Java 侧 ZombieUtils.getScreenPositionX/Y 完全同一套公式
---* 性能: 开关关或无结果时单布尔早退 (空闲零开销); 只画 worldDrawRadius 格内
---*       命中; 命中数超过 worldMaxMarkers 才排序取最近 (常规路径零排序);
---*       暂存数组跨帧复用, 仅结果清空时重建
+--* 性能: 关闭或无结果时早退; 半径内未超限时按原序绘制，超限时只保留最近的 worldMaxMarkers。
 --* 留痕: 纯客户端渲染, 零网络包零日志
 --*********************************************************
 EtherItemSearch.worldDrawRadius = 150; -- 仅世界显示半径；扫描结果不按显示条数截断
 EtherItemSearch.worldMaxMarkers = 60;  -- 单帧最多绘制条数, 命中洪峰时取最近的
 EtherItemSearch._worldProbe = nil;     -- nil=未探测; true=投影可用; false=投影原语不可达(自动禁用, 不影响其它功能)
 
-local scratchD2 = {};  -- 可见命中距离平方暂存 (跨帧复用)
-local scratchP = {};   -- 可见命中结果引用暂存
+local scratchD2 = {};
+local scratchP = {};
+
+local function siftMarkerDown(index, size, d2, point)
+    local child = index * 2;
+    while child <= size do
+        local childD2 = scratchD2[child];
+        if child < size and scratchD2[child + 1] > childD2 then
+            child = child + 1;
+            childD2 = scratchD2[child];
+        end
+        if d2 >= childD2 then break end
+        scratchD2[index], scratchP[index] = childD2, scratchP[child];
+        index = child;
+        child = index * 2;
+    end
+    scratchD2[index], scratchP[index] = d2, point;
+end
 
 local function worldProbeOk()
     if EtherItemSearch._worldProbe ~= nil then return EtherItemSearch._worldProbe end
@@ -577,51 +668,70 @@ local function drawWorldMarkers()
     local maxN = EtherItemSearch.worldMaxMarkers;
 
     local cnt = 0;
+    local heapReady = false;
     for _, p in pairs(results) do
         local dx, dy = p.x + 0.5 - px, p.y + 0.5 - py;
         local d2 = dx * dx + dy * dy;
         if d2 <= r2max then
-            cnt = cnt + 1;
-            scratchD2[cnt] = d2;
-            scratchP[cnt] = p;
+            if cnt < maxN then
+                cnt = cnt + 1;
+                scratchD2[cnt], scratchP[cnt] = d2, p;
+            else
+                -- Build the heap only on overflow so sparse draws keep their original order.
+                if not heapReady then
+                    heapReady = true;
+                    for i = math.floor(cnt / 2), 1, -1 do
+                        siftMarkerDown(i, cnt, scratchD2[i], scratchP[i]);
+                    end
+                end
+                if d2 < scratchD2[1] then siftMarkerDown(1, cnt, d2, p); end
+            end
         end
     end
     if cnt == 0 then return end
 
-    -- 洪峰才排序取最近; 常规路径按结果顺序画 (顺序无关)
-    local order = nil;
-    if cnt > maxN then
-        order = {};
-        for i = 1, cnt do order[i] = i; end
-        table.sort(order, function(a, b) return scratchD2[a] < scratchD2[b] end);
+    if heapReady then
+        for i = cnt, 2, -1 do
+            local d2, point = scratchD2[i], scratchP[i];
+            scratchD2[i], scratchP[i] = scratchD2[1], scratchP[1];
+            siftMarkerDown(1, i - 1, d2, point);
+        end
     end
 
-    local n = math.min(cnt, maxN);
     local tm = getTextManager();
     local sw, sh = getCore():getScreenWidth(), getCore():getScreenHeight();
-    for i = 1, n do
-        local idx = (order ~= nil) and order[i] or i;
-        local p = scratchP[idx];
-        local sx, sy = worldToScreen(p.x + 0.5, p.y + 0.5, p.z or 0, 0);
+    -- 载具模式: 配色跟随 ESP 载具色 (用户在设置页可调), 标签取车名不取数量
+    local vehicle = EtherItemSearch.mode == "vehicles";
+    local cr, cg, cb = 1, 0.78, 0.35;
+    if vehicle and type(getVehicleUIColor) == "function" then
+        local c = getVehicleUIColor();
+        if c ~= nil then cr, cg, cb = c:getR(), c:getG(), c:getB(); end
+    end
+    -- 车辆坐标是实车位置, 不加物品用的格心 +0.5; 竖直锚定用半墙高让标签落在车身而非地面
+    local off = vehicle and 0 or 0.5;
+    local wall = vehicle and 128 / (2 / Core.getTileScale()) or 0;
+    for i = 1, cnt do
+        local p = scratchP[i];
+        local sx, sy = worldToScreen(p.x + off, p.y + off, p.z or 0, wall);
         -- 雷达线: 物品 → 人物头顶 (+60 垂直偏移), 与载具/僵尸雷达同款 —— 视野外也画
         -- (投影坐标由 GPU 裁剪, 但线的方向可见, 可指引屏幕外物品方位)
-        etherDrawThinLine(sx, sy, psx, psy + 60, 1, 0.78, 0.35, 0.8);
+        etherDrawThinLine(sx, sy, psx, psy + 60, cr, cg, cb, 0.8);
 
         if sx > -160 and sy > -20 and sx < sw and sy < sh then
             -- 物品侧文字: 名称 x数量 + 绝对楼层，换玩家楼层不改变目标层名
             -- 数量分隔用 ASCII x: 游戏 Small 字体缺 × 字形, 实测渲染成空白 (实机截图 "扳手 1")
             -- 文字主体预拼于扫描完成时 (cur.out 侧 label 字段), 此处只拼楼层小尾巴
             local floorTag = " " .. EtherItemSearch.floorLabel(p.z or 0);
-            local text = (furniture and p.name or p.label or (p.name .. " x" .. p.count)) .. floorTag;
+            local text = ((furniture or vehicle) and p.name or p.label or (p.name .. " x" .. p.count)) .. floorTag;
             local tx = sx - tm:MeasureStringX(UIFont.Small, text) / 2;
             -- 阴影 + 主字双层, 与 ESP 文字同款画法; 琥珀色区别于僵尸红/载具白
             -- DrawString 用 8 参无缩放形式 (原版先例), 不赌 9 参重载分派
             tm:DrawString(UIFont.Small, tx + 1, sy + 1, text, 0, 0, 0, 0.9);
-            tm:DrawString(UIFont.Small, tx, sy, text, 1, 0.78, 0.35, 1);
+            tm:DrawString(UIFont.Small, tx, sy, text, cr, cg, cb, 1);
         end
 
         if not furniture then
-            local dist = math.floor(math.sqrt(scratchD2[idx]));
+            local dist = math.floor(math.sqrt(scratchD2[i]));
             local dc = math.max(30, math.min(150, dist));
             local ddx, ddy = sx - psx, sy - (psy + 60);
             local dlen = math.sqrt(ddx * ddx + ddy * ddy);
@@ -632,7 +742,7 @@ local function drawWorldMarkers()
                 local dtext = tostring(dist);
                 local ntx = nx - tm:MeasureStringX(UIFont.Small, dtext) / 2;
                 tm:DrawString(UIFont.Small, ntx + 1, ny + 1, dtext, 0, 0, 0, 0.9);
-                tm:DrawString(UIFont.Small, ntx, ny, dtext, 1, 0.78, 0.35, 1);
+                tm:DrawString(UIFont.Small, ntx, ny, dtext, cr, cg, cb, 1);
             end
         end
     end

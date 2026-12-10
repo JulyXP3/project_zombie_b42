@@ -4,25 +4,24 @@ import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
 import zombie.core.physics.Bullet;
+import zombie.core.physics.RagdollBodyPart;
 import zombie.input.GameKeyboard;
-import zombie.inventory.InventoryItem;
-import zombie.inventory.ItemContainer;
 import zombie.inventory.types.HandWeapon;
-import zombie.iso.IsoObject;
+import zombie.iso.IsoMovingObject;
 import zombie.vehicles.BaseVehicle;
 
 /**
  * 运行期钩子。注入体只调用这里, 本类不含 ASM 类型。
- * 开关默认关; 只对玩家驾驶的车、且目标是僵尸生效。
+ * 开关默认关; 车秒杀只对玩家驾驶的车、且目标是僵尸生效。
  */
 public final class CarKillHook {
     private static final float ZOMBIE_HIT_DAMAGE = 99.0f; // 僵尸血 1.8-3.8 必死; 低于 AntiCheatHitDamage 的 >100 阈值, 留 1 点余量
     private static final int KEY_BACKSLASH = 43; // org.lwjglx.input.Keyboard.KEY_BACKSLASH
-    private static final int KEY_EQUALS = 13;    // org.lwjglx.input.Keyboard.KEY_EQUALS ("=")
+    private static final int KEY_RBRACKET = 27;  // org.lwjglx.input.Keyboard.KEY_RBRACKET ("]")
 
     private static volatile boolean enabled = false;
-    /** 50% 不扣弹：默认关闭，按 = 切换。 */
-    private static volatile boolean ammoSaveEnabled = false;
+    /** 枪械只爆头：默认关闭，按 ] 切换。 */
+    private static volatile boolean headshotOnly = false;
 
     private CarKillHook() {
     }
@@ -36,14 +35,14 @@ public final class CarKillHook {
         System.out.println("[CarKill] " + (enabled ? "ENABLED" : "DISABLED"));
     }
 
-    public static boolean isAmmoSaveEnabled() {
-        return ammoSaveEnabled;
+    public static boolean isHeadshotOnly() {
+        return headshotOnly;
     }
 
-    /** 50% 不扣弹开关；默认关闭。 */
-    public static void toggleAmmoSave() {
-        ammoSaveEnabled = !ammoSaveEnabled;
-        System.out.println("[CarKill] AmmoSave " + (ammoSaveEnabled ? "ENABLED" : "DISABLED"));
+    /** 枪械只爆头开关；默认关闭。 */
+    public static void toggleHeadshotOnly() {
+        headshotOnly = !headshotOnly;
+        System.out.println("[CarKill] HeadshotOnly " + (headshotOnly ? "ENABLED" : "DISABLED"));
     }
 
     /** GameKeyboard.update 每帧一次。只在按下沿切换, 文本输入中不抢键。 */
@@ -52,9 +51,9 @@ public final class CarKillHook {
             toggle();
             GameKeyboard.eatKeyPress(KEY_BACKSLASH);
         }
-        if (GameKeyboard.isKeyPressed(KEY_EQUALS)) {
-            toggleAmmoSave();
-            GameKeyboard.eatKeyPress(KEY_EQUALS);
+        if (GameKeyboard.isKeyPressed(KEY_RBRACKET)) {
+            toggleHeadshotOnly();
+            GameKeyboard.eatKeyPress(KEY_RBRACKET);
         }
     }
 
@@ -90,14 +89,16 @@ public final class CarKillHook {
 
     /**
      * updateVelocityMultiplier 头部。
-     * 原生倍率是粘性的, 不能只 return; 必须主动上报 65 上限 (距 vanilla SpeedLimit 70 留 5 格/秒余量)。
+     * 原生倍率是粘性的, 不能只 return; 必须主动上报 (否则旧倍率残留)。
+     * 上限取原版无额外限制时的哨兵 100000.0f、倍率 1.0f —— 工具不再自设速度上限,
+     * 手动驾驶按车辆自身极速与原版多人 SpeedLimit 规则行驶。
      * true = 已替换; false = 放行原版。
      */
     public static boolean onVelocityMultiplier(BaseVehicle vehicle) {
         if (!enabled || !isPlayerDriven(vehicle) || vehicle.getController() == null || vehicle.getScript() == null) {
             return false;
         }
-        Bullet.setVehicleVelocityMultiplier(vehicle.vehicleId, 65.0f, 1.0f);
+        Bullet.setVehicleVelocityMultiplier(vehicle.vehicleId, 100000.0f, 1.0f);
         return true;
     }
 
@@ -111,46 +112,75 @@ public final class CarKillHook {
     }
 
     /**
-     * InventoryItem.setCurrentAmmoCount 头部。
-     * 50% 概率跳过扣减 (弹药不消耗); 命中时调 syncItemFields 上行 SyncItemFields 让
-     * 服务端认可, 否则服务端弹药会耗尽并触发 AntiCheatHitWeapon "not enough ammo" 踢人。
-     * 默认关闭; 按 = 切换。
+     * BaseVehicle.checkCollisionWithPlant 头部。
+     * 原版车扫周围格子里的树/灌木/草丛 → 每帧反向冲量, 高速撞树"像被黏住"。
+     * 车秒杀开启且是本机驾驶的车 → true, 注入体跳过整段冲量与音效。
      */
-    public static boolean onAmmoConsume(InventoryItem item, int newAmmo, int oldAmmo) {
-        if (!ammoSaveEnabled) {
-            return false;
-        }
-        if (newAmmo >= oldAmmo) {
-            return false;
-        }
-        if (!(item instanceof HandWeapon) || !((HandWeapon)item).isAimedFirearm()) {
-            return false;
-        }
-        if (!isLocalPlayerItem(item)) {
-            return false;
-        }
-        if (Math.random() >= 0.5) {
-            return false;
-        }
-        item.syncItemFields();
-        return true;
+    public static boolean onCheckCollisionWithPlant(BaseVehicle vehicle) {
+        return enabled && isPlayerDriven(vehicle);
     }
 
-    /** 物品最外层容器属于本机玩家 (players[] 只含本机玩家, 房主/单机也安全)。 */
-    private static boolean isLocalPlayerItem(InventoryItem item) {
-        ItemContainer outer = item.getOutermostContainer();
-        if (outer == null) {
-            return false;
-        }
-        IsoObject parent = outer.getParent();
-        if (!(parent instanceof IsoPlayer)) {
-            return false;
-        }
-        for (int pn = 0; pn < IsoPlayer.numPlayers; pn++) {
-            if (IsoPlayer.players[pn] == parent) {
-                return true;
+    /**
+     * IsoObject.Collision 头部。
+     * 原版两个分支都会拖慢穿行: CarSlowFactor 物体 (路牌/垃圾桶/信箱/栅栏) 的反向冲量,
+     * 以及低速擦碰时 setSpeedKmHour(0) 直接急停。限速解锁管不到这两条。
+     * 车秒杀开启 → true, 注入体整段跳过。
+     */
+    public static boolean onObjectCollision(zombie.iso.IsoObject self, zombie.iso.IsoObject vehicle) {
+        return enabled && vehicle instanceof BaseVehicle car && isPlayerDriven(car);
+    }
+
+    /**
+     * CombatManager.calculateHitChanceData 收尾处的命中概率槽。
+     * 只爆头开启 + 本人用枪射僵尸 → 100 (必中); 其余返回 original, 注入体放行原版。
+     * 与主项目 HeadshotRuntime.selectHitChance 同口径: 不改弹道/遮挡/射程, 只改这次概率。
+     */
+    public static float selectHitChance(float original, HandWeapon weapon,
+                                        IsoGameCharacter wielder, IsoMovingObject target) {
+        try {
+            if (!headshotOnly) {
+                return original;
             }
+            if (weapon == null || !weapon.isRanged()) {
+                return original;
+            }
+            if (!(wielder instanceof IsoPlayer player) || !player.isLocalPlayer()) {
+                return original;
+            }
+            if (player.isDoHandToHandAttack()) {
+                return original;
+            }
+            if (!(target instanceof IsoZombie)) {
+                return original;
+            }
+            return 100.0f;
+        } catch (Throwable t) {
+            return original; // 身份/动作状态不可读时保留原版概率
         }
-        return false;
+    }
+
+    /**
+     * CombatManager.processHit 里 SHOT 分支的命中部位选择点。
+     * 只爆头开启 + 本人用枪 → 头部序号; 其余返回 original, 注入体放行原版。
+     * 近战和枪托 (isDoHandToHandAttack) 不受影响。
+     */
+    public static int selectTargetBodyPart(int original, HandWeapon weapon, IsoGameCharacter wielder) {
+        try {
+            if (!headshotOnly) {
+                return original;
+            }
+            if (weapon == null || !weapon.isRanged()) {
+                return original;
+            }
+            if (!(wielder instanceof IsoPlayer player) || !player.isLocalPlayer()) {
+                return original;
+            }
+            if (player.isDoHandToHandAttack()) {
+                return original;
+            }
+            return RagdollBodyPart.BODYPART_HEAD.ordinal();
+        } catch (Throwable t) {
+            return original; // 身份/动作状态不可读时保留原版命中部位
+        }
     }
 }

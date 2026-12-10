@@ -105,7 +105,8 @@ function UIMovableMiniMap:render()
                 on = EtherItemSearch.isMinimapEnabled();
                 if b.trackingMode ~= EtherItemSearch.mode then
                     b.trackingMode = EtherItemSearch.mode;
-                    b.tooltip = getTranslate(b.trackingMode == "furniture" and "UI_Tracking_MapFurniture" or "UI_Map_DrawItems");
+                    b.tooltip = getTranslate(b.trackingMode == "furniture" and "UI_Tracking_MapFurniture"
+                        or b.trackingMode == "vehicles" and "UI_Tracking_MapVehicles" or "UI_Map_DrawItems");
                 end
             end
             b.textColor = on and TOGGLE_COLOR_ON or TOGGLE_COLOR_OFF;

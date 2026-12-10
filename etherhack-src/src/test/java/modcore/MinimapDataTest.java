@@ -15,10 +15,27 @@ class MinimapDataTest {
                 Events.OnPreUIDraw.fire()
                 small:render()
                 large:render()
+                local smallMark,largeMark=small.rects[1],large.rects[1]
                 return collections,#small.rects,#large.rects,
-                    small.rects[1].x,large.rects[1].x
+                    smallMark.x+smallMark.w/2,largeMark.x+largeMark.w/2
                 """);
-        assertArrayEquals(new Object[]{1.0, 1.0, 1.0, 95.0, 95.0}, result);
+        assertArrayEquals(new Object[]{1.0, 1.0, 1.0, 99.5, 99.5}, result);
+    }
+
+    @Test
+    void minimapSquaresAreSmallerWithoutShrinkingMainMapOrSmallestMarkers() throws Exception {
+        Object[] result = runtime().execute("""
+                local small,large=visibleMaps()
+                UIMap.drawLocalPlayer=true
+                Events.OnPreUIDraw.fire()
+                small:render()
+                large:render()
+                local smallMark,largeMark=small.rects[1],large.rects[1]
+                small.mapAPI.scale=100
+                small:render()
+                return smallMark.w,smallMark.h,largeMark.w,largeMark.h,small.rects[2].w
+                """);
+        assertArrayEquals(new Object[]{7.0, 7.0, 9.0, 9.0, 3.0}, result);
     }
 
     @Test
@@ -30,14 +47,15 @@ class MinimapDataTest {
                 UIMap.drawZombies=true
                 Events.OnPreUIDraw.fire()
                 small:render()
-                local first=small.rects[1].x
+                local first=small.rects[1]
                 z.x=101
                 now=now+1
                 Events.OnPreUIDraw.fire()
                 small:render()
-                return collections,first,small.rects[2].x
+                local second=small.rects[2]
+                return collections,first.x+first.w/2,second.x+second.w/2
                 """);
-        assertArrayEquals(new Object[]{2.0, 95.0, 96.0}, result);
+        assertArrayEquals(new Object[]{2.0, 99.5, 100.5}, result);
     }
 
     @Test

@@ -13,9 +13,10 @@ class MinimapViewportTest {
                 UIMap.drawZombies=true
                 Events.OnPreUIDraw.fire()
                 view:render()
-                return #view.rects,view.rects[1] and view.rects[1].x or -1
+                local mark=view.rects[1]
+                return #view.rects,mark and mark.x+mark.w/2 or -1
                 """);
-        assertArrayEquals(new Object[]{1.0, 525.0}, result);
+        assertArrayEquals(new Object[]{1.0, 529.5}, result);
     }
 
     @Test
@@ -27,10 +28,11 @@ class MinimapViewportTest {
                 UIMap.drawZombies=true
                 Events.OnPreUIDraw.fire()
                 view:render()
-                return #view.rects,view.rects[1] and view.rects[1].x or -1,
-                    view.rects[1] and view.rects[1].y or -1
+                local mark=view.rects[1]
+                return #view.rects,mark and mark.x+mark.w/2 or -1,
+                    mark and mark.y+mark.h/2 or -1
                 """);
-        assertArrayEquals(new Object[]{1.0, 195.0, 95.0}, result);
+        assertArrayEquals(new Object[]{1.0, 199.5, 99.5}, result);
     }
 
     @Test
@@ -42,10 +44,11 @@ class MinimapViewportTest {
                 UIMap.drawZombies=true
                 Events.OnPreUIDraw.fire()
                 view:render()
-                return #view.rects,view.rects[1] and view.rects[1].x or -1,
-                    view.rects[1] and view.rects[1].y or -1
+                local mark=view.rects[1]
+                return #view.rects,mark and mark.x+mark.w/2 or -1,
+                    mark and mark.y+mark.h/2 or -1
                 """);
-        assertArrayEquals(new Object[]{1.0, 585.0, 95.0}, result);
+        assertArrayEquals(new Object[]{1.0, 589.5, 99.5}, result);
     }
 
     @Test

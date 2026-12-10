@@ -53,6 +53,8 @@ function MapViewport.context(view)
     view.mapViewport = c;
     c.api, c.w, c.h, c.pad = api, w, h, 6;
     c.scale, c.size = scale, math.max(2, math.min(5, 125 / scale));
+    local mini = UIMovableMiniMap ~= nil and UIMovableMiniMap.instance or nil;
+    if mini ~= nil and mini.map == view then c.size = math.max(2, c.size * 0.8); end
     c.minX, c.minY, c.maxX, c.maxY = math.huge, math.huge, -math.huge, -math.huge;
     for i = 0, 3 do
         local ux = (i == 1 or i == 2) and w + c.pad or -c.pad;

@@ -26,7 +26,11 @@ local function drawToggles()
     local tm = getTextManager();
     local itemsW = tm:MeasureStringX(UIFont.Small, getTranslate("UI_Map_DrawItems"));
     local furnitureW = tm:MeasureStringX(UIFont.Small, getTranslate("UI_Tracking_MapFurniture"));
-    local trackingKey = itemsW >= furnitureW and "UI_Map_DrawItems" or "UI_Tracking_MapFurniture";
+    local vehiclesW = tm:MeasureStringX(UIFont.Small, getTranslate("UI_Tracking_MapVehicles"));
+    local trackingKey = "UI_Map_DrawItems";
+    local trackingW = itemsW;
+    if furnitureW > trackingW then trackingKey, trackingW = "UI_Tracking_MapFurniture", furnitureW; end
+    if vehiclesW > trackingW then trackingKey, trackingW = "UI_Tracking_MapVehicles", vehiclesW; end
     return {
         {
             key = "UI_Map_DrawLocalPlayer", flag = "drawLocalPlayer",
@@ -138,7 +142,8 @@ function EtherMapPanel:render()
         for _, cb in ipairs(self.mapCheckboxes) do
             if cb.mapFlag == "drawItems" then
                 cb:setCheked(EtherItemSearch.isMinimapEnabled());
-                local key = EtherItemSearch.mode == "furniture" and "UI_Tracking_MapFurniture" or "UI_Map_DrawItems";
+                local key = EtherItemSearch.mode == "furniture" and "UI_Tracking_MapFurniture"
+                    or EtherItemSearch.mode == "vehicles" and "UI_Tracking_MapVehicles" or "UI_Map_DrawItems";
                 if cb.trackingKey ~= key then
                     cb.trackingKey = key;
                     cb.title = getTranslate(key);

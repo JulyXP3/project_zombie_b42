@@ -232,6 +232,129 @@ class RadarPanelStatusTest {
                 """);
         assertArrayEquals(new Object[]{0.0, "全部楼层", true}, result);
     }
+    @Test
+    void vehicleRowRendersLikeAFurnitureRowAndLeavesTheListUnclipped() throws Exception {
+        LuaTestRuntime lua = vehicleRuntime();
+        lua.resource("modcore/lua/components/ui/EtherTheme.lua");
+        lua.resource("modcore/lua/components/ui/EtherFastList.lua");
+        Object[] result = lua.execute("""
+                local list=panel.datas
+                list.items={{text="Van",item={key="Base.Van"}}}
+                list.height,list.width,list.itemheight,list.font=28,400,28,UIFont.Small
+                list.backgroundColor,list.columns={a=0,r=0,g=0,b=0},{}
+                list.doDrawItem=EtherRadarPanel.drawDatas
+                list.getMouseY=function() return 0 end
+                list.isVScrollBarVisible=function() return false end
+                list.parentsHaveScrollChildren=function() return false end
+                list.drawRect=function() end
+                list.setScrollHeight=function() end
+                list.updateSmoothScrolling=function() end
+                list.updateTooltip=function() end
+                function list:setStencilRect() self.clipped=true end
+                function list:clearStencilRect() self.clipped=false end
+                drawn={}
+                function list:drawText(text) table.insert(drawn,text) end
+                function resolveTexture() return nil end
+                EtherTheme.drawRowUnderlay=function() end
+                EtherFastList.prerender(list)
+                return drawn[1],drawn[2],list.clipped,list.items[1].height
+                """);
+        assertArrayEquals(new Object[]{"Van  [Base.Van]",null,false,28.0}, result);
+    }
+
+    @Test
+    void catalogKeepsUnloadedModelsAndSelectionWhileVehiclesComeAndGo() throws Exception {
+        Object[] result = vehicleRuntime().execute("""
+                panel:setTrackingMode("vehicles"); tick(); panel:updateVehicleCatalog()
+                local first=panel.datas.items
+                local initialCount=#first
+                panel.datas.selected=2; panel:selectVehicle("Base.Van")
+                panel.datas.checked["Base.Van"]=true; panel.datas:setYScroll(-24)
+                loaded=false; now=now+1100; tick(); panel:updateVehicleCatalog()
+                return initialCount, #panel.datas.items, first==panel.datas.items, catalogReads,
+                    panel.datas.selected, panel.datas:getYScroll(), panel.datas.checked["Base.Van"]
+                """);
+        assertArrayEquals(new Object[]{2.0,2.0,true,1.0,2.0,-24.0,true}, result);
+    }
+
+    @Test
+    void searchingVariantIdAndClickingRowCanTrackAnUnloadedModel() throws Exception {
+        Object[] result = vehicleRuntime().execute("""
+                loaded=false; panel:setTrackingMode("vehicles"); tick(); panel:updateVehicleCatalog()
+                panel.searchId:setText("vanservice"); panel:applyFilter()
+                local rows=#panel.datas.items
+                EtherRadarPanel.onListMouseDown(panel,panel.datas,40,0)
+                local targets,count=panel:trackingTargets()
+                panel:onShowMapToggled(true); tick()
+                local noMarker=#(EtherItemSearch.results or {})==0
+                loaded=true; now=now+150; tick()
+                local hit=EtherItemSearch.results and EtherItemSearch.results[1]
+                panel:setTrackingMode("items")
+                return rows,count,targets["Base.Van"],noMarker,hit and hit.x,EtherItemSearch.results==nil
+                """);
+        assertArrayEquals(new Object[]{1.0,1.0,true,true,105.25,true}, result);
+    }
+
+    @Test
+    void closingThePanelStopsTheCatalogButKeepsVehicleMarkers() throws Exception {
+        Object[] result = vehicleRuntime().execute("""
+                loaded=true; panel:setTrackingMode("vehicles"); tick(); panel:updateVehicleCatalog()
+                panel.datas.rowAt=function() return 2 end
+                EtherRadarPanel.onListMouseDown(panel,panel.datas,5,0)
+                panel:addCheckedToWatchlist()
+                panel:onShowMapToggled(true); panel:onEspToggled(true); tick()
+                panel:cycleLayerMode(); tick()
+                local afterFloor=requestedFloor
+                panel.visible=false; now=now+1100; tick()
+                local hitsWhileHidden=#(EtherItemSearch.results or {})
+                panel:onShowMapToggled(false); tick()
+                local stillShowing=EtherItemSearch.isWorldEnabled() and #(EtherItemSearch.results or {})==1
+                panel:onEspToggled(false)
+                return savedVehicles,afterFloor,hitsWhileHidden,stillShowing,EtherItemSearch.results==nil
+                """);
+        assertArrayEquals(new Object[]{"Base.Van",1.0,1.0,true,true}, result);
+    }
+
+    private static LuaTestRuntime vehicleRuntime() throws Exception {
+        LuaTestRuntime lua=runtime();
+        lua.execute("""
+                function tr(key) return key end
+                ISScrollingListBox=ISPanel
+                function ISScrollingListBox.onMouseDown(list,x,y) list.selected=list:rowAt(x,y) end
+                UIMap.drawItems=false; UIMap.drawItemEsp=false
+                local function entry()
+                    return {text="",getInternalText=function(self)return self.text end,
+                        setText=function(self,text)self.text=text end}
+                end
+                panel.searchName=entry(); panel.searchId=entry(); panel.itemList={}
+                function panel.datas:clear() self.items={}; self.selected=0 end
+                function panel.datas:addItem(text,item) table.insert(self.items,{text=text,item=item}) end
+                function panel.datas:getYScroll() return self.scroll or 0 end
+                function panel.datas:setYScroll(y) self.scroll=y end
+                function panel.datas:rowAt() return 1 end
+                panel.datas.checked={}
+                function getVehicleWatchlist() return savedVehicles or "" end
+                function setVehicleWatchlist(value) savedVehicles=value end
+                function getVehicleScanLayerMode() return floorMode or 0 end
+                function setVehicleScanLayerMode(value) floorMode=value end
+                catalogReads=0; loaded=true
+                function vehicleTrackCollect(frame, targets, layer, withCatalog)
+                    requestedFloor=layer
+                    if withCatalog then
+                        catalogReads=catalogReads+1
+                        frame.rows={
+                            {key="Garage.Truck",name="Truck",lname="truck",lfid="garage.truck"},
+                            {key="Base.Van",name="Van",lname="van",lfid="base.van;base.vanservice"}}
+                    end
+                    frame.hits={}
+                    if loaded and targets and targets["Base.Van"] then
+                        frame.hits={{key="Base.Van",name="Van",x=105.25,y=100,z=0}}
+                    end
+                end
+                """);
+        return lua;
+    }
+
     static LuaTestRuntime runtime() throws Exception {
         LuaTestRuntime lua=ItemSearchTestRuntime.create();
         var translations=(se.krka.kahlua.vm.KahluaTable)lua.environment.rawget("translations");

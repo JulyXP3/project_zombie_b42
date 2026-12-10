@@ -39,7 +39,8 @@ UI: cyberpunk-style icon+label nav tiles, instant CN/EN/RU language switching, t
 ### Tracking
 
 - **Items**: search by name or ID and add multiple item types to a saved list. The list takes priority; when it is empty, track the selected item or the filtered results.
-- **Furniture (single-player)**: search by name or sprite ID for moveable furniture already in place. Pick one type or add it to a separate saved list. By default, the search covers the current loaded floor nearby.
+- **Furniture**: search by name or sprite ID for moveable furniture already in place. Pick one type or add it to a separate saved list. By default, the search covers the current loaded floor nearby. Available in single-player and multiplayer; placement or removal may take another refresh to appear in multiplayer.
+- **Vehicles**: one row per model from the base game and loaded mods; the tracking status shows the loaded vehicle count and nearest distance. Paint jobs of the same model are tracked together; burnt and smashed wrecks are not listed. Lists, floors and both display toggles work the same way as in Items mode, in single-player and multiplayer alike.
 - Only one mode is shown at a time. Toggle map markers and world lines independently; the minimap's **Track** button controls map markers for the current mode.
 - **Layout and help**: search at the top, results in the middle, and mode buttons and other controls at the bottom. Open **Help** for explanations grouped by feature and the full status. **Back to list** keeps the selection and scroll position. The footer shows live status without repeating the help text.
 

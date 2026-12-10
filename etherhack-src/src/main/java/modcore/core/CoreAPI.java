@@ -90,7 +90,9 @@ import zombie.core.textures.Texture;
 import zombie.inventory.InventoryItem;
 import zombie.inventory.types.Clothing;
 import zombie.inventory.types.HandWeapon;
+import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoObject;
 import zombie.iso.IsoWorld;
 import zombie.iso.LightingJNI;
 import zombie.network.GameClient;
@@ -186,6 +188,9 @@ public class CoreAPI {
     public String watchlist = "";
     public String furnitureWatchlist = "";
     public int furnitureScanLayerMode = 2;
+    /** 载具追踪清单: 分号分隔的车型键 (完整脚本 ID), 与物品/家具分别保存。 */
+    public String vehicleWatchlist = "";
+    public int vehicleScanLayerMode = 0;
     /** 多选集合解析缓存 (逐帧渲染路径; 键 = 参与切分的原串)。 */
     private String animalSpeciesSetKey;
     private java.util.HashSet<String> animalSpeciesSet;
@@ -320,6 +325,8 @@ public class CoreAPI {
             {"movementSpeedMultiplier", "k89"},
             {"furnitureWatchlist", "k90"},
             {"furnitureScanLayerMode", "k91"},
+            {"vehicleWatchlist", "k92"},
+            {"vehicleScanLayerMode", "k93"},
         };
         for (String[] e : m) {
             CONFIG_KEY_CODES.put(e[0], e[1]);
@@ -414,6 +421,8 @@ public class CoreAPI {
         var3.setProperty("watchlist", this.watchlist == null ? "" : this.watchlist);
         var3.setProperty("furnitureWatchlist", this.furnitureWatchlist);
         var3.setProperty("furnitureScanLayerMode", Integer.toString(this.furnitureScanLayerMode));
+        var3.setProperty("vehicleWatchlist", this.vehicleWatchlist == null ? "" : this.vehicleWatchlist);
+        var3.setProperty("vehicleScanLayerMode", Integer.toString(this.vehicleScanLayerMode));
         var3.setProperty("isVisualEnable360Vision", Boolean.toString(this.isVisualEnable360Vision));
         var3.setProperty("isMapDrawLocalPlayer", Boolean.toString(this.isMapDrawLocalPlayer));
         var3.setProperty("isMapDrawAllPlayers", Boolean.toString(this.isMapDrawAllPlayers));
@@ -564,6 +573,8 @@ public class CoreAPI {
         this.furnitureWatchlist = CoreAPI.normalizeWatchlist(ConfigUtils.getStringFromConfig(var3, "furnitureWatchlist", ""));
         int furnitureLayer = ConfigUtils.getIntFromConfig(var3, "furnitureScanLayerMode", 2);
         this.furnitureScanLayerMode = furnitureLayer >= 0 && furnitureLayer <= 2 ? furnitureLayer : 2;
+        this.vehicleWatchlist = CoreAPI.normalizeWatchlist(ConfigUtils.getStringFromConfig(var3, "vehicleWatchlist", ""));
+        this.vehicleScanLayerMode = normalizeLayerMode(ConfigUtils.getIntFromConfig(var3, "vehicleScanLayerMode", 0));
         this.isMapDrawLocalPlayer = ConfigUtils.getBooleanFromConfig(var3, "isMapDrawLocalPlayer", true);
         this.isMapDrawAllPlayers = ConfigUtils.getBooleanFromConfig(var3, "isMapDrawAllPlayers", false);
         this.isMapDrawVehicles = ConfigUtils.getBooleanFromConfig(var3, "isMapDrawVehicles", false);
@@ -676,6 +687,8 @@ public class CoreAPI {
         // 探鱼雷达取数桥 (2026-10-18, 两阶段 fishRadarScanBegin/Finish)
         this.exposer.exposeFishRadar();
         this.exposer.exposeItemScanAPI();
+        // 载具追踪取数桥 (2026-12-07): 已加载载具按车型聚合 + 目标位置
+        this.exposer.exposeVehicleTrack();
         this.exposer.exposeAutoDrive();
         PrivateGlobals.endCapture();
     }
@@ -1130,17 +1143,23 @@ public class CoreAPI {
 
     /** updateVisuals 限频错误记录: 同一 (子功能, 异常类) 只写一条。 */
     private static final java.util.Set<String> VISUALS_ERROR_LOGGED = new java.util.HashSet<>();
+    private static final Object[] NO_VISUAL_PLAYERS = {};
 
     @SubscribeLuaEvent(eventName="OnPostUIDraw")
     public void updateVisuals() {
-        // 二百六十八: 旧版是单 try + 空 catch — 任一子功能每帧抛异常 (最现实的是
-        // players 活列表 CME) 会让六个视觉子功能全部每帧静默跳过, 无日志可查。
-        // 现按子功能隔离, 同 (子功能, 异常类) 只记一次日志防每帧刷屏。
-        try { this.updatePlayersVisuals(); } catch (Exception e) { this.logVisualsErrorOnce("players", e); }
+        boolean drawPlayers = this.isVisualsEnable && (this.isVisualDrawPlayerNickname || this.isVisualDrawPlayerInfo || this.isVisualDrawLineToPlayers);
+        boolean fullVision = this.isVisualEnable360Vision && !GameServer.server;
+        IsoPlayer localPlayer = (drawPlayers || fullVision) ? IsoPlayer.getInstance() : null;
+        Object[] players = localPlayer != null && GameClient.client ? this.snapshotVisualPlayers() : NO_VISUAL_PLAYERS;
+        if (drawPlayers && players.length != 0) {
+            try { this.updatePlayersVisuals(localPlayer, players); } catch (Exception e) { this.logVisualsErrorOnce("players", e); }
+        }
         try { this.updateVehiclesVisuals(); } catch (Exception e) { this.logVisualsErrorOnce("vehicles", e); }
         try { this.updateZombiesVisuals(); } catch (Exception e) { this.logVisualsErrorOnce("zombies", e); }
         try { this.updateAnimalsVisuals(); } catch (Exception e) { this.logVisualsErrorOnce("animals", e); }
-        try { this.updateUltraPlayerVision(); } catch (Exception e) { this.logVisualsErrorOnce("ultraVision", e); }
+        if (fullVision && localPlayer != null) {
+            try { this.updateUltraPlayerVision(players); } catch (Exception e) { this.logVisualsErrorOnce("ultraVision", e); }
+        }
     }
 
     private void logVisualsErrorOnce(String step, Exception e) {
@@ -1149,37 +1168,43 @@ public class CoreAPI {
         }
     }
 
-    public void updateUltraPlayerVision() {
-        if (this.isVisualEnable360Vision) {
-            GameClient instance;
-            ArrayList<IsoPlayer> var8;
-            ArrayList<IsoZombie> var6;
-            // 二百七十七 (J6): 已满透明才写 (原无条件每帧对全部载具/僵尸/玩家 setAlpha)
-            Set<BaseVehicle> var1 = IsoWorld.instance.getCell().getVehicles();
-            if (var1 != null && !var1.isEmpty()) {
-                for (BaseVehicle var3 : var1) {
-                    if (var3.getAlpha() < 100.0f) {
-                        var3.setAlpha(100.0f);
-                    }
-                }
+    private Object[] snapshotVisualPlayers() {
+        try {
+            GameClient client = GameClientWrapper.getInstance();
+            if (client != null) {
+                ArrayList<IsoPlayer> players = client.getPlayers();
+                // The live list can shrink during synchronization; both display features need the same snapshot.
+                if (!players.isEmpty()) return players.toArray();
             }
-            if ((var6 = IsoWorld.instance.getCell().getZombieList()) != null && !var6.isEmpty()) {
-                for (IsoZombie var4 : var6) {
-                    if (var4.getAlpha() < 100.0f) {
-                        var4.setAlpha(100.0f);
-                    }
-                }
-            }
-            // 快照遍历 (同 updatePlayersVisuals, 二百六十八): live 列表防网络线程并发移除
-            ArrayList arrayList = var8 = (instance = GameClientWrapper.getInstance()) != null ? new ArrayList<>(instance.getPlayers()) : null;
-            if (var8 != null && !var8.isEmpty()) {
-                for (IsoPlayer var5 : var8) {
-                    if (var5.isLocalPlayer()) continue;
-                    if (var5.getAlpha() < 100.0f) {
-                        var5.setAlpha(100.0f);
-                    }
-                }
-            }
+        } catch (Exception e) {
+            this.logVisualsErrorOnce("playerSnapshot", e);
+        }
+        return NO_VISUAL_PLAYERS;
+    }
+
+    private void updateUltraPlayerVision(Object[] players) {
+        IsoWorld world = IsoWorld.instance;
+        if (world == null) return;
+        IsoCell cell = world.getCell();
+        if (cell == null) return;
+        int playerIndex = IsoPlayer.getPlayerIndex();
+        Set<BaseVehicle> vehicles = cell.getVehicles();
+        if (!vehicles.isEmpty()) {
+            for (BaseVehicle vehicle : vehicles) setFullVisionAlpha(vehicle, playerIndex);
+        }
+        ArrayList<IsoZombie> zombies = cell.getZombieList();
+        for (int i = 0, size = zombies.size(); i < size; i++) {
+            setFullVisionAlpha(zombies.get(i), playerIndex);
+        }
+        for (Object entry : players) {
+            IsoPlayer player = (IsoPlayer) entry;
+            if (player != null && !player.isLocalPlayer()) setFullVisionAlpha(player, playerIndex);
+        }
+    }
+
+    static void setFullVisionAlpha(IsoObject object, int playerIndex) {
+        if (object.getAlpha(playerIndex) < 1.0f) {
+            object.setAlpha(playerIndex, 1.0f);
         }
     }
 
@@ -1214,6 +1239,9 @@ public class CoreAPI {
                 String vehicleBatteryLabel = this.isVisualsVehiclesEnable ? CoreMain.getInstance().LuaTranslator.getTranslate("UI_VisualsDraws_VehicleBattery") : null;
                 String vehicleEngineLabel = this.isVisualsVehiclesEnable ? CoreMain.getInstance().LuaTranslator.getTranslate("UI_VisualsDraws_VehicleEngine") : null;
                 for (BaseVehicle var10 : var2) {
+                    // 残骸 (烧毁/撞毁) 只是空壳: 没有引擎/油箱/电池可读, 也开不走,
+                    // 不进载具信息与载具雷达 (拖车分支同样跳过)
+                    if (var10 == null || modcore.utils.VehicleUtils.isWreck(var10)) continue;
                     float var11 = VehicleUtils.getScreenPositionX(var10);
                     float var12 = VehicleUtils.getScreenPositionY(var10);
                     if (this.isVisualsVehiclesEnable) {
@@ -1241,13 +1269,11 @@ public class CoreAPI {
                         Integer engineCondition = enginePart == null ? null : enginePart.getCondition();
                         Object[] extraCached = VEHICLE_EXTRA_TEXT.get(var10);
                         if (extraCached == null
-                                || Float.compare((Float)extraCached[0], fuelPct) != 0
-                                || !Objects.equals(extraCached[1], batteryUses)
-                                || !Objects.equals(extraCached[2], batteryMax)
-                                || !Objects.equals(extraCached[3], engineCondition)
-                                || extraCached[5] != vehicleFuelLabel
-                                || extraCached[6] != vehicleBatteryLabel
-                                || extraCached[7] != vehicleEngineLabel) {
+                                || extraLineChanged(fuelPct, batteryUses, batteryMax, engineCondition,
+                                        vehicleFuelLabel, vehicleBatteryLabel, vehicleEngineLabel,
+                                        (Float)extraCached[0], (Integer)extraCached[1], (Integer)extraCached[2],
+                                        (Integer)extraCached[3], (String)extraCached[5], (String)extraCached[6],
+                                        (String)extraCached[7])) {
                             String line = VehicleEspStats.buildLine(fuelPct, batteryUses, batteryMax,
                                     engineCondition, vehicleFuelLabel, vehicleBatteryLabel, vehicleEngineLabel);
                             extraCached = new Object[]{fuelPct, batteryUses, batteryMax, engineCondition,
@@ -1258,7 +1284,7 @@ public class CoreAPI {
                             Rendering.drawEspTextCenter((String)extraCached[4], scale, var11, var12 + (float)(lineH * 2), var6, var7, var8, var5);
                         }
                     }
-                    if (this.isVisualsTrailersEnable && var10 != null && this.hasTrailerPart(var10)) {
+                    if (this.isVisualsTrailersEnable && this.hasTrailerPart(var10)) {
                         // 二百三十四 拖车 ESP: 标签始终画; 连线+近端距离数字 <150 才画 (二百二十七 实测口径)
                         Rendering.drawEspTextCenter(this.vehicleDisplayName(var10), scale, var11, var12 - 10.0f, var6, var7, var8, var5);
                         float tdist = PlayerUtils.getDistanceBetweenPlayerAndVehicle(var1, var10);
@@ -1283,7 +1309,24 @@ public class CoreAPI {
         }
     }
 
-    /** J5: 拖车部件判定缓存 — TrailerAnimalFood 是脚本部件 (车辆创建后不变), getPartById 是游戏侧线性扫。 */
+    /**
+     * ESP 附加行的缓存比对: 油/电/引擎三项都可能缺失, 用 Objects.equals 而不是拆箱比较 ——
+     * 直接 (Float)extraCached[0] 在无油箱车辆上会 NPE, 抛在载具遍历中间会让后面所有车都没数据。
+     */
+    static boolean extraLineChanged(Float fuelPct, Integer batteryUses, Integer batteryMax, Integer engineCondition,
+                                    String fuelLabel, String batteryLabel, String engineLabel,
+                                    Float oldFuel, Integer oldUses, Integer oldMax, Integer oldCondition,
+                                    String oldFuelLabel, String oldBatteryLabel, String oldEngineLabel) {
+        return !Objects.equals(oldFuel, fuelPct)
+                || !Objects.equals(oldUses, batteryUses)
+                || !Objects.equals(oldMax, batteryMax)
+                || !Objects.equals(oldCondition, engineCondition)
+                || oldFuelLabel != fuelLabel
+                || oldBatteryLabel != batteryLabel
+                || oldEngineLabel != engineLabel;
+    }
+
+
     private boolean hasTrailerPart(BaseVehicle vehicle) {
         Boolean cached = VEHICLE_HAS_TRAILER_PART.get(vehicle);
         if (cached == null) {
@@ -1619,60 +1662,45 @@ public class CoreAPI {
         if (cached != null && carName.equals(cached[0])) {
             return (String)cached[1];
         }
-        String name = Translator.getTextOrNull("IGUI_VehicleName" + carName);
-        String result = name == null || name.isEmpty() ? carName : name;
+        String result = modcore.utils.VehicleUtils.modelLabel(carName);
         VEHICLE_NAME_TEXT.put(vehicle, new Object[]{carName, result});
         return result;
     }
 
-    private void updatePlayersVisuals() {
-        IsoPlayer var1;
-        if (this.isVisualsEnable && (this.isVisualDrawPlayerNickname || this.isVisualDrawPlayerInfo || this.isVisualDrawLineToPlayers) && (var1 = IsoPlayer.getInstance()) != null) {
-            GameClient instance = GameClientWrapper.getInstance();
-            // 快照遍历 (二百六十八): getPlayers() 是 live 列表, 网络线程会移除玩家
-            // (二百六十二 receivePlayerTimeout CME 同款), OnPostUIDraw 每帧直接迭代有 CME 风险
-            ArrayList<IsoPlayer> var2 = instance != null ? new ArrayList<>(instance.getPlayers()) : null;
-            float var3 = PlayerUtils.getScreenPositionX(var1);
-            float var4 = PlayerUtils.getScreenPositionY(var1);
-            float var5 = this.playersUIColor.a;
-            float var6 = this.playersUIColor.r;
-            float var7 = this.playersUIColor.g;
-            float var8 = this.playersUIColor.b;
-            if (var2 != null && !var2.isEmpty()) {
-                float scale = Rendering.espTextScale();
-                int lineH = Rendering.getEspLineH();
-                String primaryHandLabel = this.isVisualDrawPlayerInfo ? CoreMain.getInstance().LuaTranslator.getTranslate("UI_VisualsDraws_PrimaryHand") : null;
-                String secondaryHandLabel = this.isVisualDrawPlayerInfo ? CoreMain.getInstance().LuaTranslator.getTranslate("UI_VisualsDraws_SecondaryHand") : null;
-                Iterator var9 = var2.iterator();
-                while (true) {
-                    if (!var9.hasNext()) {
-                        return;
-                    }
-                    IsoPlayer var10 = (IsoPlayer)var9.next();
-                    float var11 = PlayerUtils.getScreenPositionX(var10);
-                    float var12 = PlayerUtils.getScreenPositionY(var10);
-                    if (var10.isLocalPlayer()) continue;
-                    if (this.isVisualDrawPlayerNickname) {
-                        Rendering.drawEspTextCenter(var10.getUsername(), scale, var11, var12 - 30.0f, var6, var7, var8, var5);
-                    }
-                    if (this.isVisualDrawPlayerInfo) {
-                        String var13 = var10.getPrimaryHandItem() != null ? var10.getPrimaryHandItem().getDisplayName() : "None";
-                        String var14 = var10.getSecondaryHandItem() != null ? var10.getSecondaryHandItem().getDisplayName() : "None";
-                        Rendering.drawEspTextCenter(primaryHandLabel + var13, scale, var11, var12 + 70.0f, var6, var7, var8, var5);
-                        Rendering.drawEspTextCenter(secondaryHandLabel + var14, scale, var11, var12 + 70.0f + (float)lineH, var6, var7, var8, var5);
-                    }
-                    // 二百七十七 (J6): 死条件清除 — 本地玩家在循环开头已 continue, 首个判定恒假
-                    if (!this.isVisualDrawLineToPlayers || !(PlayerUtils.getDistanceBetweenPlayers(var1, var10) < 150.0f)) continue;
-                    int var19 = (int)PlayerUtils.getDistanceBetweenPlayers(var10, var1);
-                    int var20 = Math.max(30, Math.min(150, var19));
-                    float var15 = (float)Math.sqrt(Math.pow(var11 - var3, 2.0) + Math.pow(var12 - var4, 2.0));
-                    float var16 = (float)var20 / var15;
-                    float var17 = var3 + var16 * (var11 - var3);
-                    float var18 = var4 + 60.0f + var16 * (var12 - var4);
-                    Rendering.drawThinLine(var11, var12, var3, var4 + 60.0f, var6, var7, var8, 0.8f);
-                    Rendering.drawEspTextCenter(String.valueOf(var19), scale, var17, var18, var6, var7, var8, var5);
-                }
+    private void updatePlayersVisuals(IsoPlayer localPlayer, Object[] players) {
+        float localX = PlayerUtils.getScreenPositionX(localPlayer);
+        float localY = PlayerUtils.getScreenPositionY(localPlayer);
+        float a = this.playersUIColor.a;
+        float r = this.playersUIColor.r;
+        float g = this.playersUIColor.g;
+        float b = this.playersUIColor.b;
+        float scale = Rendering.espTextScale();
+        int lineH = Rendering.getEspLineH();
+        String primaryHandLabel = this.isVisualDrawPlayerInfo ? CoreMain.getInstance().LuaTranslator.getTranslate("UI_VisualsDraws_PrimaryHand") : null;
+        String secondaryHandLabel = this.isVisualDrawPlayerInfo ? CoreMain.getInstance().LuaTranslator.getTranslate("UI_VisualsDraws_SecondaryHand") : null;
+        for (Object entry : players) {
+            IsoPlayer player = (IsoPlayer) entry;
+            if (player == null || player.isLocalPlayer()) continue;
+            float x = PlayerUtils.getScreenPositionX(player);
+            float y = PlayerUtils.getScreenPositionY(player);
+            if (this.isVisualDrawPlayerNickname) {
+                Rendering.drawEspTextCenter(player.getUsername(), scale, x, y - 30.0f, r, g, b, a);
             }
+            if (this.isVisualDrawPlayerInfo) {
+                String primary = player.getPrimaryHandItem() != null ? player.getPrimaryHandItem().getDisplayName() : "None";
+                String secondary = player.getSecondaryHandItem() != null ? player.getSecondaryHandItem().getDisplayName() : "None";
+                Rendering.drawEspTextCenter(primaryHandLabel + primary, scale, x, y + 70.0f, r, g, b, a);
+                Rendering.drawEspTextCenter(secondaryHandLabel + secondary, scale, x, y + 70.0f + (float)lineH, r, g, b, a);
+            }
+            if (!this.isVisualDrawLineToPlayers || !(PlayerUtils.getDistanceBetweenPlayers(localPlayer, player) < 150.0f)) continue;
+            int distance = (int)PlayerUtils.getDistanceBetweenPlayers(player, localPlayer);
+            int offset = Math.max(30, Math.min(150, distance));
+            float length = (float)Math.sqrt(Math.pow(x - localX, 2.0) + Math.pow(y - localY, 2.0));
+            float ratio = (float)offset / length;
+            float labelX = localX + ratio * (x - localX);
+            float labelY = localY + 60.0f + ratio * (y - localY);
+            Rendering.drawThinLine(x, y, localX, localY + 60.0f, r, g, b, 0.8f);
+            Rendering.drawEspTextCenter(String.valueOf(distance), scale, labelX, labelY, r, g, b, a);
         }
     }
 
@@ -2005,6 +2033,17 @@ public class CoreAPI {
                 if (name == null || name.isEmpty()) name = method.getName();
                 this.exposeGlobalClassFunction(LuaManager.env, ItemScanAPI.class, method, name);
                 Logger.printLog("Exposed ItemScanAPI method: " + name);
+            }
+        }
+
+        public void exposeVehicleTrack() {
+            for (Method method : VehicleTrackAPI.class.getMethods()) {
+                if (!method.isAnnotationPresent(LuaMethod.class)) continue;
+                LuaMethod annotation = method.getAnnotation(LuaMethod.class);
+                String name = annotation.name();
+                if (name == null || name.isEmpty()) name = method.getName();
+                this.exposeGlobalClassFunction(LuaManager.env, VehicleTrackAPI.class, method, name);
+                Logger.printLog("Exposed VehicleTrackAPI method: " + name);
             }
         }
 

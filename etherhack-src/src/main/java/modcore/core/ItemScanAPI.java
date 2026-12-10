@@ -46,6 +46,30 @@ public final class ItemScanAPI {
         config.furnitureScanLayerMode=mode;
         LuaMethods.saveConfig("startup");
     }
+    @LuaMethod(name="getVehicleWatchlist",global=true)
+    public static String getVehicleWatchlist(){
+        CoreAPI config=CoreMain.getInstance().CoreAPI;
+        return config==null?"":config.vehicleWatchlist;
+    }
+    @LuaMethod(name="setVehicleWatchlist",global=true)
+    public static void setVehicleWatchlist(String raw){
+        CoreAPI config=CoreMain.getInstance().CoreAPI;
+        if(config==null)return;
+        config.vehicleWatchlist=CoreAPI.normalizeWatchlist(raw);
+        LuaMethods.saveConfig("startup");
+    }
+    @LuaMethod(name="getVehicleScanLayerMode",global=true)
+    public static int getVehicleScanLayerMode(){
+        CoreAPI config=CoreMain.getInstance().CoreAPI;
+        return config==null?ItemScanRuntime.LAYER_ALL:config.vehicleScanLayerMode;
+    }
+    @LuaMethod(name="setVehicleScanLayerMode",global=true)
+    public static void setVehicleScanLayerMode(int mode){
+        CoreAPI config=CoreMain.getInstance().CoreAPI;
+        if(config==null||mode<0||mode>2||config.vehicleScanLayerMode==mode)return;
+        config.vehicleScanLayerMode=mode;
+        LuaMethods.saveConfig("startup");
+    }
     @LuaMethod(name="itemScanBegin",global=true)
     public static double begin(KahluaTable targets,String mode,int radius,KahluaTable dirty,int patrolCells,int layerMode){return Holder.BRIDGE.begin(targets,mode,radius,dirty,patrolCells,layerMode);}
     @LuaMethod(name="itemScanStep",global=true)

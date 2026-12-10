@@ -44,9 +44,16 @@ function MapLayers.render(view, c, frame, available)
         end
     end
     if EtherItemSearch ~= nil and EtherItemSearch.results ~= nil and EtherItemSearch.isMinimapEnabled() then
-        local showCount = EtherItemSearch.mode == "items";
+        local items = EtherItemSearch.mode == "items";
+        local showCount = items;
+        -- 载具模式: 地图标记跟随 ESP 载具色, 与物品灰点区分
+        local color = ITEM_COLOR;
+        if not items and EtherItemSearch.mode == "vehicles" and type(getVehicleUIColor) == "function" then
+            local c = getVehicleUIColor();
+            if c ~= nil then color = { r = c:getR(), g = c:getG(), b = c:getB(), a = 1 }; end
+        end
         for _, item in pairs(EtherItemSearch.results) do
-            local x, y = marker(view, c, item.x, item.y, ITEM_COLOR);
+            local x, y = marker(view, c, item.x, item.y, color);
             if showCount and x ~= nil and item.count > 1 then
                 view:drawTextCentre(tostring(item.count), x, y + c.size + 2, 0.75, 0.75, 0.75, 1, UIFont.Small);
             end

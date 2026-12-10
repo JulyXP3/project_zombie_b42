@@ -206,7 +206,7 @@ class ItemScanRuntimeTest {
         anchor.objects.set(0,fixture("bed_2",100,100,0));
         assertEquals(Set.of(new Pos(101,100,0)),hits(finish(r,r.begin(Set.of("bed_0"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE))).keySet());
     }
-    @Test void leavingSinglePlayerFencesFurnitureBeforeWorldAccess(){
+    @Test void aFurnitureScanStopsWhenTheWorldBoundaryStopsAllowingIt(){
         var w=new ItemScanFakeWorld();var clock=new Clock();clock.step=1_000_000;
         var r=runtime(w,clock,new ArrayList<>());
         var id=r.begin(Set.of("office_1"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE);
@@ -215,6 +215,18 @@ class ItemScanRuntimeTest {
         id=r.begin(Set.of("office_1"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE);
         assertEquals(State.ERROR,r.advance(id,BUDGET).state());
         assertTrue(w.squareReads.isEmpty());
+    }
+    @Test void furnitureScanRunsWhileTheClientIsOnline(){
+        // 联机客户端不再被判定为不可用: 读取范围仍是已加载格, 不发包
+        assertTrue(modcore.radar.GameItemScanWorld.furnitureUsable(true, false, true));
+        assertTrue(modcore.radar.GameItemScanWorld.furnitureUsable(false, true, true));
+        assertTrue(modcore.radar.GameItemScanWorld.furnitureUsable(false, false, null));
+        var w=new ItemScanFakeWorld();
+        var r=runtime(w,new Clock(),new ArrayList<>());
+        w.furniture.put("bed_0",new modcore.radar.FurnitureCatalog.Match("bed_0","Bed",null,List.of()));
+        w.putSquare(100,100,0).objects.add(ItemScanFakeWorld.fixture("bed_0",100,100,0));
+        assertEquals(Set.of(new Pos(100,100,0)),
+                hits(finish(r,r.begin(Set.of("bed_0"),Mode.FULL,2,List.of(),0,2,ItemScanRuntime.Source.FURNITURE))).keySet());
     }
     @Test void loadedVehicleNeedsNoStaticSquareAndKeepsItsValidHighLayer(){
         var w=new ItemScanFakeWorld();w.columns.clear();

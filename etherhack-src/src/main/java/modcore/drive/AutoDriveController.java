@@ -1130,7 +1130,7 @@ public final class AutoDriveController {
 
     // ===== 执行器 (A 轮 2026-09-11: 原版 regulator 单一执行器, bang-bang 已删) =====
     //
-    // 依据原版语义 (CarController 亲读):
+    // 依据原版语义 (CarController 亲读, analysis/pz_sync_analysis):
     //   • regulator 开 = 低于目标速自动给油 / 高于滑行, control_NoControl **不脱档**
     //     (:441 isRegulator 门控); 关 = 无油门无刹车即强制 N 档 (:441), 刹车也 N (:455)。
     //   • 原版刹车间 regulator 会被游戏自己取消 (:401 isBreak 分支) — 我们不逐帧抢挂,
