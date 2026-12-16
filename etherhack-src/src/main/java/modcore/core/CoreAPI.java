@@ -28,13 +28,11 @@
 package modcore.core;
 
 import modcore.core.ChatAPI;
-import modcore.core.CorpseSpawnAPI;
 import modcore.core.ZombieGatherAPI;
 import modcore.core.LuaMethods;
 import modcore.core.CoreMain;
 import modcore.core.RadioXpAPI;
 import modcore.core.RecipeAPI;
-import modcore.core.WornSpawnAPI;
 import modcore.core.ServerSyncBlocker;
 import modcore.GameClientWrapper;
 import modcore.annotations.LuaEvents;
@@ -132,7 +130,6 @@ public class CoreAPI {
     public boolean initialCoreDebugCaptured;
     public boolean initialCoreDebug;
     public boolean isUnlimitedCarry;
-    public boolean isConnectFlags;
     public boolean isUnlimitedCondition;
     public boolean isUnlimitedEndurance;
     public boolean isCritMax;
@@ -309,7 +306,7 @@ public class CoreAPI {
             {"charCreateCustomTraits", "k70"},
             {"charCreateCustomSkillLevels", "k71"},
             {"isVehicleInstantStart", "k72"}, {"isFullbright", "k73"},
-            {"isConnectFlags", "k74"},
+            // k74 空号 (原 isConnectFlags, 42.23 原版移除连接期作弊旗标通道后删除, 禁止复用)
             // 位置记忆 (二百零八): k75/k76/k79/k80 — **跳过 k77** (二百零四 isAutoDrinkMix
             // 曾用过, 二百零五删除后老配置可能残留布尔值, 重映射为 float 会在解析时炸)
             {"minimapPosX", "k75"}, {"minimapPosY", "k76"},
@@ -373,7 +370,6 @@ public class CoreAPI {
         var3.setProperty("superMultiHitCount", Integer.toString(this.superMultiHitCount));
         var3.setProperty("isBypassDebugMode", Boolean.toString(this.isBypassDebugMode));
         var3.setProperty("isUnlimitedCarry", Boolean.toString(this.isUnlimitedCarry));
-        var3.setProperty("isConnectFlags", Boolean.toString(this.isConnectFlags));
         var3.setProperty("isUnlimitedEndurance", Boolean.toString(this.isUnlimitedEndurance));
         var3.setProperty("isCritMax", Boolean.toString(this.isCritMax));
         var3.setProperty("combatSpeedMultiplier", Float.toString(this.combatSpeedMultiplier));
@@ -515,7 +511,6 @@ public class CoreAPI {
         this.superMultiHitCount = ConfigUtils.getIntFromConfig(var3, "superMultiHitCount", 10);
         this.isBypassDebugMode = ConfigUtils.getBooleanFromConfig(var3, "isBypassDebugMode", false);
         this.isUnlimitedCarry = ConfigUtils.getBooleanFromConfig(var3, "isUnlimitedCarry", false);
-        this.isConnectFlags = ConfigUtils.getBooleanFromConfig(var3, "isConnectFlags", false);
         this.isUnlimitedEndurance = ConfigUtils.getBooleanFromConfig(var3, "isUnlimitedEndurance", false);
         this.isCritMax = ConfigUtils.getBooleanFromConfig(var3, "isCritMax", false);
         this.combatSpeedMultiplier = ConfigUtils.getFloatFromConfig(var3, "combatSpeedMultiplier", 1.0f);
@@ -661,8 +656,6 @@ public class CoreAPI {
         this.exposer = new SafeExposer(this, LuaManager.converterManager, (Platform)LuaManager.platform, LuaManager.env);
         this.exposer.exposeAPI(this.createProtectedMethods());
         this.exposer.exposeServerSyncBlocker();
-            this.exposer.exposeFishingSpawn();
-            this.exposer.exposeCorpseSpawn();
             // 一百九十 万象天引: B 聚集原语
             this.exposer.exposeZombieGather();
             this.exposer.exposeRadioXp();
@@ -680,8 +673,6 @@ public class CoreAPI {
             this.exposer.exposeVehicleRepair();
         this.exposer.exposeChat();
         this.exposer.exposeRecipes();
-        // 穿戴生成 (2026-11-07): SyncClothing 造物 + 食物临时压重 + 换装掉落
-        this.exposer.exposeWornSpawn();
         this.exposer.exposeModScan();
         this.exposer.exposeRenderingAPI();
         // 探鱼雷达取数桥 (2026-10-18, 两阶段 fishRadarScanBegin/Finish)
@@ -828,23 +819,11 @@ public class CoreAPI {
             }
             LightingJNI.buildingsChanged();
         }
-        // 一百九十五 连接期授权 (⑩ 回退拆分, 恢复组合单开关 — 同时授予上帝+隐身):
-        // 开启时本地强制同步 (双参 forced 版绕 Role 能力位门, 服务端已在握手期接受 bit0/bit2),
-        // 跳过下方 SP 单参路径 (其被 Role 门强制 false, 会与本 forced 同步打架); 中途关 = 本地
-        // 立刻停, 服务端位保持到重连。
-        if (this.isConnectFlags) {
-            var1.setGodMod(true, true);
-            var1.setInvisible(true, true);
-        } else {
-            if (var1.isGodMod() != this.isEnableGodMode) {
-                var1.setGodMod(this.isEnableGodMode);
-            }
-            // 一百九十七 修: 旧代码只置 true 从不清 invisible — 连接期授权关闭后
-            // 本地 invisible 残留, 随下次 ConnectPacket 重上传 (服务端残留来源之一)。
-            // 改为按 SP 开关显式同步 (off → setInvisible(false), false 不触发能力门)。
-            if (var1.isInvisible() != this.isEnableInvisible) {
-                var1.setInvisible(this.isEnableInvisible);
-            }
+        if (var1.isGodMod() != this.isEnableGodMode) {
+            var1.setGodMod(this.isEnableGodMode);
+        }
+        if (var1.isInvisible() != this.isEnableInvisible) {
+            var1.setInvisible(this.isEnableInvisible);
         }
         if (this.isEnableNoclip) {
             var1.setNoClip(true);
@@ -1172,7 +1151,7 @@ public class CoreAPI {
         try {
             GameClient client = GameClientWrapper.getInstance();
             if (client != null) {
-                ArrayList<IsoPlayer> players = client.getPlayers();
+                java.util.List<IsoPlayer> players = client.getPlayers();
                 // The live list can shrink during synchronization; both display features need the same snapshot.
                 if (!players.isEmpty()) return players.toArray();
             }
@@ -1836,34 +1815,6 @@ public class CoreAPI {
             }
         }
 
-        public void exposeFishingSpawn() {
-            for (Method method : FishingSpawnAPI.class.getMethods()) {
-                if (!method.isAnnotationPresent(LuaMethod.class)) continue;
-                LuaMethod annotation = method.getAnnotation(LuaMethod.class);
-                String name = annotation.name();
-                if (name == null || name.isEmpty()) {
-                    name = method.getName();
-                }
-                // static method -> global function: use exposeGlobalClassFunction,
-                // NOT exposeMethod (the latter only attaches to the class metatable)
-                this.exposeGlobalClassFunction(LuaManager.env, FishingSpawnAPI.class, method, name);
-                Logger.printLog("Exposed FishingSpawnAPI method: " + name);
-            }
-        }
-
-        public void exposeCorpseSpawn() {
-            for (Method method : CorpseSpawnAPI.class.getMethods()) {
-                if (!method.isAnnotationPresent(LuaMethod.class)) continue;
-                LuaMethod annotation = method.getAnnotation(LuaMethod.class);
-                String name = annotation.name();
-                if (name == null || name.isEmpty()) {
-                    name = method.getName();
-                }
-                this.exposeGlobalClassFunction(LuaManager.env, CorpseSpawnAPI.class, method, name);
-                Logger.printLog("Exposed CorpseSpawnAPI method: " + name);
-            }
-        }
-
         // 一百九十 万象天引: B 聚集原语 (isLocal 僵尸环形落位, 通道见 analysis/僵尸吸引与尸群聚集(已实施).md)
         public void exposeZombieGather() {
             for (Method method : ZombieGatherAPI.class.getMethods()) {
@@ -2070,19 +2021,6 @@ public class CoreAPI {
                 }
                 this.exposeGlobalClassFunction(LuaManager.env, RecipeAPI.class, method, name);
                 Logger.printLog("Exposed RecipeAPI method: " + name);
-            }
-        }
-
-        public void exposeWornSpawn() {
-            for (Method method : WornSpawnAPI.class.getMethods()) {
-                if (!method.isAnnotationPresent(LuaMethod.class)) continue;
-                LuaMethod annotation = method.getAnnotation(LuaMethod.class);
-                String name = annotation.name();
-                if (name == null || name.isEmpty()) {
-                    name = method.getName();
-                }
-                this.exposeGlobalClassFunction(LuaManager.env, WornSpawnAPI.class, method, name);
-                Logger.printLog("Exposed WornSpawnAPI method: " + name);
             }
         }
 

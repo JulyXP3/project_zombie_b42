@@ -13,6 +13,10 @@ end
 EtherItemSearch = EtherItemSearch or {};
 EtherItemSearch.results, EtherItemSearch.lastTargets, EtherItemSearch.progress = nil, nil, nil;
 EtherItemSearch.mode, EtherItemSearch.views = "items", {};
+-- 固定物品图层 (2026-12-17): 与当前「追踪」页签分离; itemResults 保存最近一次物品扫描结果,
+-- 供地图/小地图的「显示物品」在非物品页签下继续显示与更新。
+EtherItemSearch.itemResults = nil;
+local itemLayerCursor, itemLayerScanX, itemLayerScanY, itemLayerLastAt = nil, nil, nil, 0;
 local furnitureMap, furnitureLines = false, false;
 local furnitureTargets, itemTargets;
 local vehicleMap, vehicleLines = false, false;
@@ -52,6 +56,10 @@ end
 function EtherItemSearch.isMinimapEnabled()
     if EtherItemSearch.mode == "furniture" then return furnitureMap and furnitureInSession(); end
     if EtherItemSearch.mode == "vehicles" then return vehicleMap and EtherItemSearch.vehicleAvailable(); end
+    return UIMap ~= nil and UIMap.drawItems == true;
+end
+function EtherItemSearch.isItemsMapEnabled()
+    UIMap.ensureDrawFlags();
     return UIMap ~= nil and UIMap.drawItems == true;
 end
 function EtherItemSearch.isWorldEnabled()
@@ -128,6 +136,19 @@ local function copyTargets(source)
     local out = {}; for key, value in pairs(source or {}) do if value == true then out[key] = true; end end
     return out;
 end
+-- 后台物品层目标: 物品页签沿用的 itemTargets, 缺失时回退持久化的物品追踪清单。
+local function itemLayerTargetsNow()
+    if itemTargets ~= nil then return itemTargets; end
+    if type(getWatchlist) == "function" and EtherWatchlist ~= nil and type(EtherWatchlist.new) == "function" then
+        local raw = getWatchlist() or "";
+        if raw ~= "" then
+            local watch = EtherWatchlist.new();
+            watch.load(raw);
+            if watch.count() > 0 then return watch.targets(); end
+        end
+    end
+    return nil;
+end
 local function targetsEqual(a, b)
     if a == nil or b == nil then return false; end
     for key, value in pairs(a) do if value == true and b[key] ~= true then return false; end end
@@ -159,6 +180,7 @@ local function failure(cur, frame)
     EtherItemSearch._failed = true; EtherItemSearch.progress = frame;
     -- A failed refresh must not keep showing the previous snapshot as if it were current.
     EtherItemSearch.results, EtherItemSearch.resultVersion, EtherItemSearch.resultCollectedAt = nil, nil, nil;
+    if EtherItemSearch.mode == "items" then EtherItemSearch.itemResults = nil; end
     if cur ~= nil and cur.onDone ~= nil then cur.onDone(0, frame.stats); end
 end
 local function mergeDirty(batch, source)
@@ -179,6 +201,7 @@ local function beginScan(targets, silent, onDone, mode, dirty)
     end
     if not sameScope then
         EtherItemSearch.results, EtherItemSearch.resultVersion, EtherItemSearch.resultCollectedAt = nil, nil, nil;
+        if EtherItemSearch.mode == "items" then EtherItemSearch.itemResults = nil; end
     end
     EtherItemSearch._generation = EtherItemSearch._generation + 1;
     local b = (mode == "full" or mode == "move" or EtherItemSearch._bounds == nil) and boundsAround(player) or EtherItemSearch._bounds;
@@ -233,6 +256,7 @@ function EtherItemSearch.stepScan()
         failure(cur,{state="error",phase=frame.phase,error=frame.error or "incomplete scan delivery"}); return;
     end
     EtherItemSearch.results, EtherItemSearch._bounds = frame.results, frame.window or cur.bounds;
+    if EtherItemSearch.mode == "items" then EtherItemSearch.itemResults = frame.results; end
     EtherItemSearch.lastScanAt = getTimestampMs();
     EtherItemSearch.resultVersion, EtherItemSearch.resultCollectedAt = cur.version, EtherItemSearch.lastScanAt;
     if (cur.patrolCells or 0) > 0 then EtherItemSearch._lastPatrolAt = EtherItemSearch.lastScanAt; end
@@ -389,8 +413,18 @@ local function onPlayerUpdate(player)
         EtherItemSearch.clear();sessionPlayer,sessionCell = current,cell;
     end
     if player == nil or player ~= current then return; end
-    if EtherItemSearch.mode == "vehicles" then EtherItemSearch.vehicleTick(player); return; end
+    if EtherItemSearch.mode == "vehicles" then
+        EtherItemSearch.vehicleTick(player);
+        EtherItemSearch.itemLayerTick(player);
+        return;
+    end
     EtherItemSearch.stepScan();
+    -- 家具页签也使用同一 ItemScanRuntime：主扫描空闲时穿插一次固定物品层的后台扫描，
+    -- 扫描在途时保持 itemLayerCursor，下一帧继续；完成后继续家具主扫描。
+    if EtherItemSearch.mode == "furniture" and EtherItemSearch._cursor == nil then
+        EtherItemSearch.itemLayerTick(player);
+        if itemLayerCursor ~= nil then return; end
+    end
     if not enabled() or EtherItemSearch.lastTargets == nil or EtherItemSearch._failed then return; end
     if EtherItemSearch.mode == "items" then
         local size = player:getInventory():getItems():size();
@@ -454,6 +488,56 @@ function EtherItemSearch.vehicleTick(player)
     end
 end
 
+-- 固定物品层后台收集 (2026-12-17): 当前不在物品页签时仍为「显示物品」层收集。
+-- 车辆页签的车辆采集不走 ItemScanRuntime, 可直接穿插; 家具页签由 onPlayerUpdate
+-- 在主扫描 _cursor 为空时调用, 避免占用/覆盖家具主扫描的 ticket.
+function EtherItemSearch.itemLayerTick(player)
+    if EtherItemSearch.mode ~= "furniture" and EtherItemSearch.mode ~= "vehicles" then return; end
+    if not EtherItemSearch.isItemsMapEnabled() then
+        itemLayerCursor = nil;
+        return;
+    end
+    local targets = itemLayerTargetsNow();
+    if targets == nil then
+        EtherItemSearch.itemResults = nil;
+        itemLayerCursor = nil;
+        return;
+    end
+    local now = getTimestampMs();
+    local cur = itemLayerCursor;
+    if cur ~= nil then
+        if cur.player ~= player or cur.cell ~= getCell() then
+            itemLayerCursor = nil;
+            cur = nil;
+        else
+            local ok, frame = pcall(itemScanStep, cur.ticket, EtherItemSearch.stepBudgetMs);
+            if not ok or type(frame) ~= "table" then
+                itemLayerCursor = nil;
+                return;
+            end
+            if frame.state == "running" then return; end
+            itemLayerCursor = nil;
+            if frame.state == "ready" and type(frame.results) == "table" then
+                EtherItemSearch.itemResults = frame.results;
+                itemLayerScanX, itemLayerScanY = cur.bx, cur.by;
+                itemLayerLastAt = now;
+            end
+        end
+    end
+    local px, py = math.floor(player:getX()), math.floor(player:getY());
+    local moved = itemLayerScanX == nil
+        or (px - itemLayerScanX) ^ 2 + (py - itemLayerScanY) ^ 2 >= EtherItemSearch.moveRefreshTiles ^ 2;
+    local patrolDue = not moved and EtherItemSearch.itemResults ~= nil
+        and now - itemLayerLastAt >= EtherItemSearch.patrolMs;
+    if EtherItemSearch.itemResults ~= nil and not moved and not patrolDue then return; end
+    local scanMode = EtherItemSearch.itemResults == nil and "full" or (patrolDue and "patrol" or "move");
+    local patrolCells = patrolDue and EtherItemSearch.patrolCells or 0;
+    local ok, ticket = pcall(itemScanBegin, copyTargets(targets), scanMode, EtherItemSearch.radius, {},
+        patrolCells, EtherItemSearch.layerMode or 0);
+    if not ok or type(ticket) ~= "number" or ticket <= 0 then return; end
+    itemLayerCursor = { ticket = ticket, player = player, cell = getCell(), bx = px, by = py };
+end
+
 function EtherItemSearch.setVehicleCatalogPanel(panel)
     vehicleCatalogPanel = panel;
 end
@@ -515,6 +599,8 @@ function EtherItemSearch.resetTrackingSession()
     vehicleTargets,vehicleFrame,vehicleCatalogPanel,vehicleError = nil,nil,nil,nil;
     vehicleNextCollectMs = 0;
     EtherItemSearch.vehicleRows = nil;
+    EtherItemSearch.itemResults = nil;
+    itemLayerCursor, itemLayerScanX, itemLayerScanY, itemLayerLastAt = nil, nil, nil, 0;
     EtherItemSearch.views = {};
 end
 local function resumeTracking(wasEnabled, requestHandle)
@@ -561,6 +647,30 @@ function EtherItemSearch.setItemEspEnabled(value,requestHandle)
     end
     if not value then EtherItemSearch._enableRequestHandle = nil; end
     if value then resumeTracking(wasEnabled,requestHandle); end
+end
+
+--*********************************************************
+--* 固定物品图层 (2026-12-17, 参考 pz_power d7735bd/deef2e4):
+--* 地图页「显示物品」/小地图「物品」只开关物品标记层, 不随「追踪」页签模式变化。
+--*********************************************************
+function EtherItemSearch.setItemsMapEnabled(value)
+    UIMap.ensureDrawFlags();
+    value = value and true or false;
+    if EtherItemSearch.mode == "items" then
+        EtherItemSearch.setMinimapEnabled(value);
+    else
+        UIMap.drawItems = value;
+        if type(setMapDrawItems) == "function" then setMapDrawItems(value); end
+    end
+    if not value then
+        EtherItemSearch.itemResults = nil;
+        itemLayerCursor = nil;
+    end
+    itemLayerScanX, itemLayerScanY = nil, nil;
+end
+function EtherItemSearch.itemsLayerHits()
+    if EtherItemSearch.mode == "items" then return EtherItemSearch.results or EtherItemSearch.itemResults; end
+    return EtherItemSearch.itemResults;
 end
 installPickupObservers();
 handlers.OnPlayerUpdate = onPlayerUpdate;

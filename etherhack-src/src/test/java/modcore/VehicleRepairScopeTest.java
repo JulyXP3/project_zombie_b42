@@ -218,9 +218,12 @@ class VehicleRepairScopeTest {
                 tick(60000)
                 local stopped = EtherRepairJob == nil
                 checkbox.callback(true)
+                local restarted = checkbox.checked and EtherRepairJob ~= nil
                 tick(60400)
-                return stopped, quarantined, lockedId, installs, EtherRepairJob == nil
-                """, true, true, 77.0, 1.0, true);
+                tick(60600)
+                return stopped, quarantined, blockedPart == door, lockedId, installs,
+                    EtherRepairJob == nil, restarted
+                """, true, true, true, null, 1.0, true, true);
     }
 
     @Test
@@ -231,7 +234,7 @@ class VehicleRepairScopeTest {
                 receipt = 'missing'
                 tick(600)
                 return acks, uninstalls, quarantined, lockedId, EtherRepairJob == nil
-                """, 0.0, 1.0, true, 77.0, true);
+                """, 0.0, 1.0, true, null, true);
     }
 
     @Test
@@ -312,7 +315,7 @@ class VehicleRepairScopeTest {
                 player.isDead = function() return false end
                 player.getPerkLevel = function() return 10 end
                 uninstalls = 0; installs = 0; syncs = 0; lightbars = 0
-                claims = 0; acks = 0; releases = 0; quarantined = false
+                claims = 0; acks = 0; releases = 0; quarantined = false; blockedPart = nil
                 receipt = 'idle'; lockedId = nil; syncResult = 'sent'
                 lastMessage = nil
                 print = function() end
@@ -382,20 +385,26 @@ class VehicleRepairScopeTest {
                 player.getVehicle = function(self) return self.vehicle end
                 function vehicleRepairSessionState()
                     if not online then lockedId = nil; receipt = 'idle'; return 'offline' end
-                    if quarantined then return 'quarantined' end
+                    if lockedId ~= nil then return 'busy' end
                     return 'ready'
                 end
                 function vehicleRepairClaim(part)
-                    if quarantined or lockedId ~= nil then return 'busy' end
+                    if part == blockedPart then return 'blocked' end
+                    if lockedId ~= nil then return 'busy' end
                     claims = claims + 1; lockedId = part.item.id
                     return 'ready'
                 end
                 function vehicleRepairRelease()
-                    if receipt ~= 'idle' or quarantined then return 'pending' end
+                    if receipt ~= 'idle' then return 'pending' end
                     releases = releases + 1; lockedId = nil
                     return 'released'
                 end
-                function vehicleRepairQuarantine() quarantined = true end
+                function vehicleRepairQuarantine()
+                    quarantined = true
+                    blockedPart = EtherRepairJob and EtherRepairJob.target or door
+                    lockedId = nil
+                    receipt = 'idle'
+                end
                 function vehicleRepairActionStatus() return receipt end
                 function vehicleRepairFinishAction()
                     if receipt ~= 'done' and receipt ~= 'rejected' then return 'pending' end

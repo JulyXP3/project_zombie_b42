@@ -441,7 +441,9 @@ class TeleportClimbRuntimeTest {
         private Connection() { super(null, 0, 0); }
         @Override public zombie.network.packets.INetworkPacket getPacket(PacketTypes.PacketType type) { return echoPacket; }
         @Override public boolean isReady() { return ready; }
-        @Override public boolean isLimitExceeded(PacketTypes.PacketType type) { return limited; }
+        @Override public zombie.network.anticheats.Result validateRate(PacketTypes.PacketType type, long arrivalTimeMs) {
+            return limited ? zombie.network.anticheats.Result.REJECT : zombie.network.anticheats.Result.ACCEPT;
+        }
         @Override public long getConnectedGUID() { return 1; }
         @Override public IsoPlayer getPlayerAt(int index) { return null; }
         @Override public ByteBufferWriter startPacket() { writer.bb.clear(); return writer; }

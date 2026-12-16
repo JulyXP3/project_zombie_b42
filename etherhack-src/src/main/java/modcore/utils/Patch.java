@@ -143,7 +143,7 @@ public class Patch {
     }
 
     public static void injectIntoClass(String className, String methodName, boolean isStatic, Consumer<MethodNode> injector) {
-        injectIntoClass(className, methodName, isStatic, null, injector);
+        injectIntoClass(className, methodName, null, isStatic, null, injector, null, null);
     }
 
     /**
@@ -155,7 +155,7 @@ public class Patch {
      */
     public static void injectIntoClass(String className, String methodName, boolean isStatic,
                                        ShapeGuard guard, Consumer<MethodNode> injector) {
-        injectIntoClass(className, methodName, isStatic, guard, injector, null, null);
+        injectIntoClass(className, methodName, null, isStatic, guard, injector, null, null);
     }
 
     /**
@@ -173,9 +173,26 @@ public class Patch {
     public static void injectIntoClass(String className, String methodName, boolean isStatic,
                                        ShapeGuard guard, Consumer<MethodNode> injector,
                                        String hookOwner, String hookName) {
+        injectIntoClass(className, methodName, null, isStatic, guard, injector, hookOwner, hookName);
+    }
+
+    /** 按描述符精确匹配同名重载 (42.23 起 CombatManager.getHitDamage 拆成公开 5 参委托与私有 6 参实现)。 */
+    public static void injectIntoClass(String className, String methodName, String methodDesc, boolean isStatic,
+                                       Consumer<MethodNode> injector) {
+        injectIntoClass(className, methodName, methodDesc, isStatic, null, injector, null, null);
+    }
+
+    public static void injectIntoClass(String className, String methodName, String methodDesc, boolean isStatic,
+                                       ShapeGuard guard, Consumer<MethodNode> injector) {
+        injectIntoClass(className, methodName, methodDesc, isStatic, guard, injector, null, null);
+    }
+
+    public static void injectIntoClass(String className, String methodName, String methodDesc, boolean isStatic,
+                                       ShapeGuard guard, Consumer<MethodNode> injector,
+                                       String hookOwner, String hookName) {
         ClassNode previous = classNodeMap.get(className);
         try {
-            injectIntoClassTransactional(className, methodName, isStatic, guard, injector, hookOwner, hookName);
+            injectIntoClassTransactional(className, methodName, methodDesc, isStatic, guard, injector, hookOwner, hookName);
         } catch (RuntimeException | Error failure) {
             if (previous == null) classNodeMap.remove(className);
             else classNodeMap.put(className, previous);
@@ -187,7 +204,7 @@ public class Patch {
         }
     }
 
-    private static void injectIntoClassTransactional(String className, String methodName, boolean isStatic,
+    private static void injectIntoClassTransactional(String className, String methodName, String methodDesc, boolean isStatic,
                                        ShapeGuard guard, Consumer<MethodNode> injector,
                                        String hookOwner, String hookName) {
         Logger.print("Injection into a game file '" + className + "' in method: '" + methodName + "'");
@@ -198,6 +215,7 @@ public class Patch {
         boolean matched = false;
         for (MethodNode methodNode : classNode.methods) {
             if (!methodNode.name.equals(methodName) || Modifier.isStatic(methodNode.access) != isStatic) continue;
+            if (methodDesc != null && !methodDesc.equals(methodNode.desc)) continue;
             matched = true;
             // 幂等 (H1): 同一会话对同一方法重复注入时跳过, 避免钩子叠加
             if (Patch.hasInjectedAnnotation(methodNode)) {
@@ -229,7 +247,7 @@ public class Patch {
                 throw new IllegalStateException("Post-injection read-back failed: " + className + "#" + methodName
                         + " does not contain the expected hook call " + hookOwner + "." + hookName);
             }
-            Patch.addInjectAnnotation(classNode, methodName);
+            Patch.addInjectAnnotation(methodNode);
         }
         if (!matched) {
             // B 修复 (2026-09-14 八十二): 旧代码把 null 当 Throwable 传给
@@ -406,17 +424,12 @@ public class Patch {
         return result;
     }
 
-    private static void addInjectAnnotation(ClassNode classNode, String methodName) {
-        for (MethodNode method : classNode.methods) {
-            boolean hasAnnotation;
-            if (!method.name.equals(methodName)) continue;
-            if (method.visibleAnnotations == null) {
-                method.visibleAnnotations = new LinkedList();
-            }
-            if (!(hasAnnotation = method.visibleAnnotations.stream().anyMatch(anno -> anno.desc.equals("Lmodcore/annotations/Injected;")))) {
-                method.visibleAnnotations.add(new AnnotationNode("Lmodcore/annotations/Injected;"));
-            }
-            return;
+    private static void addInjectAnnotation(MethodNode method) {
+        if (method.visibleAnnotations == null) {
+            method.visibleAnnotations = new LinkedList();
+        }
+        if (!method.visibleAnnotations.stream().anyMatch(anno -> anno.desc.equals("Lmodcore/annotations/Injected;"))) {
+            method.visibleAnnotations.add(new AnnotationNode("Lmodcore/annotations/Injected;"));
         }
     }
 

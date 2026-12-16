@@ -70,7 +70,7 @@ local function pickZedTexture(level)
     local n = female and 3 or 4;
     local idx = ZombRand(n) + 1;
     local prefix = female and "F_ZedBody" or "M_ZedBody";
-    -- string.format 在 Kahlua 可用 (交换页/雷达页同款先例)
+    -- string.format 在 Kahlua 可用 (雷达页同款先例)
     return string.format("%s%02d_level%d", prefix, idx, level);
 end
 
@@ -155,7 +155,7 @@ local function entryRow(panel, key, x, y, w)
     local labelT = getTranslate(key);
     local tm = getTextManager();
     local labelW = tm:MeasureStringX(UIFont.Small, labelT);
-    -- 标签限宽 40%, 防长翻译压住输入框 (交换页同规则)
+    -- 标签限宽 40%, 防长翻译压住输入框 (同规则)
     local maxLabelW = math.floor(w * 0.4);
     if labelW > maxLabelW then labelW = maxLabelW; end
     local entW = w - labelW - EtherTheme.ctrlGap;

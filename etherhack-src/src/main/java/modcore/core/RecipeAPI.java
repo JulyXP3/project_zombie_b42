@@ -92,30 +92,6 @@ public class RecipeAPI {
         return GeneratedBundleRopes.defaultRopeItems(itemType);
     }
 
-    /** Called on inventory updates, with a reset on disconnect; no idle inventory polling. */
-    @LuaMethod(name = "syncGeneratedBundleRopes", global = true)
-    public static int syncGeneratedBundleRopes(boolean reset) {
-        if (reset) { GeneratedBundleRopes.INSTANCE.clear(); return 0; }
-        var connection = GameClient.connection;
-        IsoPlayer player = IsoPlayer.getInstance();
-        if (!GameClient.client || connection == null || !connection.isReady()
-                || player == null || !player.isLocalPlayer() || !player.isAlive()) {
-            GeneratedBundleRopes.INSTANCE.clear(); return 0;
-        }
-        return GeneratedBundleRopes.INSTANCE.synchronize(connection, player, (id, type) -> {
-            InventoryItem item = player.getInventory().getItemWithIDRecursiv(id);
-            return item != null && type.equals(item.getFullType()) && item.getContainer() != null
-                    && item.getOutermostContainer() == player.getInventory() ? item.getModData() : null;
-        }, (id, data) -> {
-            InventoryItem item = player.getInventory().getItemWithIDRecursiv(id);
-            if (GameClient.connection != connection || IsoPlayer.getInstance() != player
-                    || !connection.isReady() || item == null || item.getModData() != data
-                    || item.getOutermostContainer() != player.getInventory() || item.getContainer() == null)
-                throw new IllegalStateException("generated bundle ownership changed");
-            sendItemFields(connection, player, item);
-        });
-    }
-
     private static void sendItemFields(UdpConnection connection, IsoPlayer player, InventoryItem item) {
         if (GameClient.connection != connection || IsoPlayer.getInstance() != player || !connection.isReady())
             throw new IllegalStateException("item field session changed");

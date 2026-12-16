@@ -73,7 +73,7 @@ end
 function EtherBoxPoison.trigger(target, count)
     if not isMultiplayer() then
         print("[BoxPoison] multiplayer only (use your own dedicated server)")
-        EtherBoxPoison.message = getTranslate("UI_FishSpawn_MultiplayerOnly")
+        EtherBoxPoison.message = getTranslate("UI_Spawn_MultiplayerOnly")
         return
     end
     if target == nil or target == "" then

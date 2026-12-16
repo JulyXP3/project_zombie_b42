@@ -64,12 +64,16 @@ class VehicleRepairStateTest {
     }
 
     @Test
-    void quarantineCannotBeClearedByAnUnverifiedStopOrAnotherClaim() {
-        VehicleRepairState state = claimed();
+    void quarantineBlocksOnlyTheUnresolvedPartNotAnotherPart() {
+        VehicleRepairState state = connected();
+        Object blockedPart = new Object();
+        assertTrue(state.claim(blockedPart, 77, "Base.NormalCarSeat"));
         state.quarantine();
+        assertTrue(state.isQuarantined());
         assertFalse(state.release());
-        assertFalse(state.claim(new Object(), 78, "Base.CarBattery1"));
+        assertFalse(state.claim(blockedPart, 77, "Base.NormalCarSeat"));
         assertTrue(state.blocks(77, "Base.NormalCarSeat"));
+        assertTrue(state.claim(new Object(), 78, "Base.CarBattery1"));
     }
 
     @Test

@@ -25,7 +25,8 @@ public final class PacketSubmit {
             started = true;
             type.doPacket(writer);
             packet.write(writer);
-            if (connection.isLimitExceeded(type)) {
+            if (zombie.network.GameClient.client
+                    && !connection.validateRate(type, System.currentTimeMillis()).isAccepted()) {
                 started = false;
                 connection.cancelPacket();
                 return false;

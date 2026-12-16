@@ -206,7 +206,7 @@ end
 --*********************************************************
 function EtherBuildSpawn.enterPlacement(entry)
     if not isMultiplayer() then
-        EtherBuildSpawn.message = getTranslate("UI_FishSpawn_MultiplayerOnly")
+        EtherBuildSpawn.message = getTranslate("UI_Spawn_MultiplayerOnly")
         return
     end
     local player = getPlayer()

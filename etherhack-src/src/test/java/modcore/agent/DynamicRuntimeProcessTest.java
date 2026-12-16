@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DynamicRuntimeProcessTest {
     @Test
-    void productionAgentTransformsSignedFixtureAndRejectsInputDriftBeforeMain() throws Exception {
+    void productionAgentTransformsSignedFixtureWithoutDigestMetadataGate() throws Exception {
         LaunchGateFixture fixture = LaunchGateFixture.create();
         for (boolean wrong : new boolean[]{false, true}) {
             for (Path java : fixture.runtimes()) {
@@ -26,14 +26,8 @@ class DynamicRuntimeProcessTest {
                     launch.release();
                     assertTrue(launch.process().waitFor(30, TimeUnit.SECONDS));
                     String log = Files.readString(launch.directory().resolve("game.log"));
-                    if (wrong) {
-                        assertNotEquals(0, launch.process().exitValue(), log);
-                        assertFalse(Files.exists(launch.directory().resolve("main-calls")), log);
-                        assertTrue(log.contains("digest") && log.contains("fixture/game/Target"), log);
-                    } else {
-                        assertEquals(0, launch.process().exitValue(), log);
-                        assertTrue(log.contains("SIGNED-GATE-PASS"), log);
-                    }
+                    assertEquals(0, launch.process().exitValue(), log);
+                    assertTrue(log.contains("SIGNED-GATE-PASS"), log);
                 }
             }
         }

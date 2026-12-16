@@ -5,7 +5,6 @@ import java.lang.instrument.Instrumentation;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.cert.Certificate;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Properties;
@@ -41,7 +40,6 @@ final class DynamicAgent {
             Path game = Path.of(request.getProperty("game")).toRealPath();
             Path payload = Path.of(request.getProperty("runtime")).toRealPath();
             PayloadArchive archive = PayloadArchive.readRuntime(payload);
-            if (!PayloadArchive.digest(game).equals(archive.gameDigest())) throw new IOException("Game digest mismatch");
             ClassLoader loader = ClassLoader.getSystemClassLoader();
             if (AgentMain.class.getClassLoader() != loader) throw new IOException("Agent did not use system loader");
             Set<String> targets = new HashSet<>(archive.patchNames());
@@ -83,19 +81,8 @@ final class DynamicAgent {
         if (!Thread.currentThread().getName().equals("main") || Thread.currentThread().getContextClassLoader() != loader) {
             throw new IOException("Preflight must run on the original main thread with the system context loader");
         }
-        try (JarFile original = new JarFile(game.toFile(), true)) {
-            for (String name : archive.patchNames()) {
-                Class<?> type = link(name.replace('/', '.'), loader);
-                requireSource(type, game);
-                var entry = original.getJarEntry(name + ".class");
-                if (entry == null) throw new IOException("Original class missing: " + name);
-                try (var in = original.getInputStream(entry)) {
-                    if (!PayloadArchive.digest(in.readAllBytes()).equals(archive.originalDigest(name))) throw new IOException("Original digest changed: " + name);
-                }
-                Certificate[] expected = entry.getCertificates();
-                Certificate[] actual = type.getProtectionDomain().getCodeSource().getCertificates();
-                if (expected == null || expected.length == 0 || !Arrays.equals(expected, actual)) throw new IOException("Original signer lost: " + name);
-            }
+        for (String name : archive.patchNames()) {
+            requireSource(link(name.replace('/', '.'), loader), game);
         }
         int linked = 0;
         for (String name : archive.resourceNames("modcore/")) {

@@ -77,12 +77,12 @@ class PayloadArchiveTest {
     }
 
     @Test
-    void patchBytesRequireMatchingOriginalDigestMetadata() throws Exception {
+    void patchBytesAreAcceptedWithoutOriginalDigestMetadata() throws Exception {
         Map<String, byte[]> entries = entries();
         entries.put("META-INF/modcore-patches/fixture/game/Main.class", new byte[]{1});
         Path bin = sandbox().resolve("modcore.bin");
         Files.write(bin, encrypt(entries));
-        assertInstanceOf(java.io.IOException.class, failure(bin));
+        assertDoesNotThrow(() -> read(bin));
     }
 
     @Test

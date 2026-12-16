@@ -1009,7 +1009,11 @@ public class GamePatcher {
     public void patchSuperMultiHitFullDamage() {
         Logger.print("Patching CombatManager.getHitDamage with full-damage hook...");
         try {
-            Patch.injectIntoClass("zombie/CombatManager", "getHitDamage", false, method -> {
+            // 42.23: getHitDamage 拆成公开 5 参委托 + 私有 6 参实现，必须按描述符只改带实现的那个。
+            Patch.injectIntoClass("zombie/CombatManager", "getHitDamage",
+                    "(Lzombie/characters/IsoGameCharacter;Lzombie/inventory/types/HandWeapon;Lzombie/iso/IsoMovingObject;"
+                            + "Lzombie/CombatManager$HitData;IZ)Lzombie/CombatManager$HitDamageData;",
+                    false, method -> {
                 // b42.22: 伤害分摊从 attackCollisionCheck 内联搬进 getHitDamage(..., hitIndex)。
                 // 形状: FLOAD damage → ILOAD hitIndex → ICONST_1 → IADD → I2F
                 //       → LDC 0.5f → FMUL → FDIV → FSTORE damageSplit
@@ -1554,13 +1558,15 @@ public class GamePatcher {
 
     private void patchAbstractAntiCheatValidation() {
         Patch.injectIntoClass("zombie/network/anticheats/AbstractAntiCheat", "validate", false, method -> {
+            // 42.23: validate 的返回值由 String 改为 Result 记录类（ACCEPT/LOG/REJECT/REACT）。
+            // 旁路命中时返回 Result.ACCEPT；未命中走原方法体，正常校验逐位不变。
             InsnList hookInstructions = new InsnList();
             LabelNode continueLabel = new LabelNode();
             hookInstructions.add((AbstractInsnNode)new VarInsnNode(25, 0));
             hookInstructions.add((AbstractInsnNode)new InsnNode(1));
             hookInstructions.add((AbstractInsnNode)new MethodInsnNode(184, "modcore/core/ServerAntiCheatBypass", "hookValidation", "(Ljava/lang/Object;Lzombie/characters/IsoPlayer;)Z", false));
             hookInstructions.add((AbstractInsnNode)new JumpInsnNode(153, continueLabel));
-            hookInstructions.add((AbstractInsnNode)new InsnNode(1));
+            hookInstructions.add((AbstractInsnNode)new FieldInsnNode(178, "zombie/network/anticheats/Result", "ACCEPT", "Lzombie/network/anticheats/Result;"));
             hookInstructions.add((AbstractInsnNode)new InsnNode(176));
             hookInstructions.add((AbstractInsnNode)continueLabel);
             method.instructions.insert(hookInstructions);
@@ -1746,10 +1752,6 @@ public class GamePatcher {
         // 与其余 5 个调用点零改动)。IsoPlayer 为此登记进 patchFiles (原本就因
         // exposePrivateFields 写盘, 曾缺登记导致卸载残留)。
         modcore.core.WindowShotPatch.install();
-        // 一百九十五 (用户拍板): 「连接期授权」— ConnectPacket.write 的
-        // extraInfoFlags 读取点后插掩码改写 (bit0 GodMod/bit2 Invisible), 服务端握手期
-        // isForced 无条件接受 (见 analysis/连接期作弊旗标-多人上帝与隐身(已实施).md)
-        modcore.core.ConnectFlagsPatch.install();
         // 注 (一百二十三): 一百二十二 在此加的 CarryWeightPatch 已删除 —— 它要做的
         // "重量读取点清零" 早就存在于 patchItemContainer() 里 (getCapacityWeight /
         // getContentsWeight 头部注入, 见本文件前半段), 属重复安装 (实测安装日志出现
@@ -1829,7 +1831,6 @@ public class GamePatcher {
         steps.put("MaxWeightPatch", modcore.core.MaxWeightPatch::install);
         steps.put("NoJamPatch", modcore.core.NoJamPatch::install);
         steps.put("WindowShotPatch", modcore.core.WindowShotPatch::install);
-        steps.put("ConnectFlagsPatch", modcore.core.ConnectFlagsPatch::install);
         steps.put("VehicleControlsPatch", modcore.drive.VehicleControlsPatch::install);
         steps.put("BulletNoClipPatch", modcore.drive.BulletNoClipPatch::install);
         for (java.util.Map.Entry<String, Runnable> step : steps.entrySet()) {

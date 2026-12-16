@@ -53,7 +53,7 @@ public final class VehicleRepairAPI {
     @LuaMethod(name = "vehicleRepairSessionState", global = true)
     public static String vehicleRepairSessionState() {
         if (!refreshSession()) return "offline";
-        return state.isQuarantined() ? "quarantined" : state.isClaimed() ? "busy" : "ready";
+        return state.isClaimed() ? "busy" : "ready";
     }
 
     @LuaMethod(name = "vehicleRepairClaim", global = true)
@@ -65,6 +65,7 @@ public final class VehicleRepairAPI {
         }
         InventoryItem item = part.getInventoryItem();
         if (part.getCondition() >= TARGET_CONDITION || item.getConditionMax() < TARGET_CONDITION) return "unsupported";
+        if (state.isBlocked(part, item.getID(), item.getFullType())) return "blocked";
         if (!state.claim(part, item.getID(), item.getFullType())) return "busy";
         preparedItem = null;
         return "ready";
@@ -106,7 +107,6 @@ public final class VehicleRepairAPI {
         if (!refreshSession()) return "offline";
         String status = vehicleRepairActionStatus();
         if (!"done".equals(status) && !"rejected".equals(status)) return "pending";
-        if (state.isQuarantined()) return "pending";
         KahluaTable action = (KahluaTable) state.action();
         TimedActionReceipt.remove(action);
         return state.completeAction() ? "ready" : "pending";
@@ -145,7 +145,7 @@ public final class VehicleRepairAPI {
     }
 
     private static String sendAction(String type, VehiclePart part, InventoryItem item, float time) {
-        if (state.status() != VehicleRepairState.Status.IDLE || state.isQuarantined()) return "busy";
+        if (state.status() != VehicleRepairState.Status.IDLE) return "busy";
         if (!Float.isFinite(time) || time <= 0.0f) return "bad-args";
         try {
             Object actionClass = LuaManager.get(type);
@@ -174,7 +174,7 @@ public final class VehicleRepairAPI {
     @LuaMethod(name = "vehicleRepairSyncItemCondition", global = true)
     public static String vehicleRepairSyncItemCondition(InventoryItem item, int condition) {
         if (!refreshSession()) return "not-mp";
-        if (state.status() != VehicleRepairState.Status.IDLE || state.isQuarantined()) return "busy";
+        if (state.status() != VehicleRepairState.Status.IDLE) return "busy";
         if (item == null || !state.blocks(item.getID(), item.getFullType())
                 || condition != TARGET_CONDITION || item.getConditionMax() < condition) return "bad-args";
         if (!inRootInventory(item)) return "no-container";

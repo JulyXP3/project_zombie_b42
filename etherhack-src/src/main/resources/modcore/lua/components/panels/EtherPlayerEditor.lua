@@ -187,7 +187,7 @@ function EtherPlayerEditor:buildVhsModule()
     local listH = 160;
     local btnRowH = EtherTheme.ctrlH + 6;
 
-    -- 搜索行 (交换页同款 名称/ID 双框): 预算与摆放同一套判定; 标签限宽 40%
+    -- 搜索行 (名称/ID 双框): 预算与摆放同一套判定; 标签限宽 40%
     -- 防长翻译压住输入框
     local tm = getTextManager();
     local searchNameT = tr("UI_RadioXp_SearchName");
@@ -220,7 +220,7 @@ function EtherPlayerEditor:buildVhsModule()
         local iW = bw - EtherFormPanel.BOX_PAD_X * 2;
         self.hintRows = self.hintRows or {};
 
-        -- 搜索行 (交换页同款: 名称/ID 双框 AND 过滤, setClearButton 一键清空)
+        -- 搜索行: 名称/ID 双框 AND 过滤, setClearButton 一键清空
         -- 注意: setClearButton 必须在 instantiate 之后调 — 它第一行就索引
         -- javaObject (ISTextEntryBox.lua:102), 未初始化时为 nil, 点击页签即崩
         -- (实测缺陷)
@@ -275,7 +275,7 @@ function EtherPlayerEditor:buildVhsModule()
             list:clear();
             for i = 1, #entries do
                 local e = entries[i];
-                -- 名称与 ID (Perk 枚举名, 如 MetalWelding) 双框 AND 过滤 (交换页同款)
+                -- 名称与 ID (Perk 枚举名, 如 MetalWelding) 双框 AND 过滤
                 local okName = nameQ == "" or string.find(string.lower(e.label), nameQ, 1, true) ~= nil;
                 local okId = idQ == "" or string.find(string.lower(e.name), idQ, 1, true) ~= nil;
                 if okName and okId then

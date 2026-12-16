@@ -341,6 +341,12 @@ local function repairTick()
     if item == nil or item:getConditionMax() < ETHER_REPAIR_TARGET then repairSkip(job, part); return; end
     local claim = vehicleRepairClaim(part);
     if claim == "unsupported" then repairSkip(job, part); return; end
+    if claim == "blocked" then
+        repairFloat(player, "UI_VehiclePanel_RepairFloatUncertain",
+            { part = partDisplayName(part) }, true);
+        repairSkip(job, part);
+        return;
+    end
     if claim ~= "ready" then
         repairAbort(job, "UI_VehiclePanel_RepairFloatUncertain", true);
         return;
@@ -375,7 +381,7 @@ local function repairStart()
         return;
     end
     if vehicleRepairSessionState() ~= "ready" then
-        repairFloat(player, "UI_VehiclePanel_RepairFloatUncertain", nil, true);
+        repairFloat(player, "UI_VehiclePanel_RepairFloatSessionBusy", nil, true);
         setRepairChecked(false);
         return;
     end

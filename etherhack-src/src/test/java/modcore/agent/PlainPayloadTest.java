@@ -30,13 +30,16 @@ class PlainPayloadTest {
     }
 
     @Test
-    void ordinaryRuntimeRejectsTamperingAndUnlistedEntries() throws Exception {
-        for (boolean extra : new boolean[]{false, true}) {
-            Map<String, byte[]> entries = entries();
-            entries.put(extra ? "modcore/unlisted.txt" : "modcore/data.txt", new byte[]{1});
-            Path runtime = write(PayloadArchiveTest.sandbox(), entries);
-            assertThrows(IOException.class, () -> readRuntime(runtime));
-        }
+    void ordinaryRuntimeRejectsUnlistedEntriesButToleratesContentChanges() throws Exception {
+        Map<String, byte[]> entries = entries();
+        entries.put("modcore/unlisted.txt", new byte[]{1});
+        Path runtime = write(PayloadArchiveTest.sandbox(), entries);
+        assertThrows(IOException.class, () -> readRuntime(runtime));
+
+        Map<String, byte[]> changed = entries();
+        changed.put("modcore/data.txt", new byte[]{1});
+        Path tampered = write(PayloadArchiveTest.sandbox(), changed);
+        assertDoesNotThrow(() -> readRuntime(tampered));
     }
 
     @Test

@@ -18,8 +18,7 @@ function UIMovableMiniMap:createChildren()
     ISPanel.createChildren(self);
 
     -- 快捷开关按钮行 (我/玩家/载具/僵尸/物品), 白=开, 灰=关
-    -- 注: 世界画面物品标记的开关在 ESP 页「物品信息」与雷达页「在地图上显示」
-    -- (同一总开关), 小地图不放第 6 枚 —— 与小地图标记绑死同一状态, 单独开关无意义
+    -- 2026-12-17: 5 枚固定, 物品按钮只开关固定物品图层, 不随「追踪」页签改变
     UIMap.ensureDrawFlags();
     self.toggleButtons = {};
     local defs = {
@@ -33,7 +32,7 @@ function UIMovableMiniMap:createChildren()
     for _, d in ipairs(defs) do
         local b = ISButton:new(bx, 20, 48, 18, getTranslate(d[1]), self, function(self, button)
             if button.toggleKey == "drawItems" then
-                EtherItemSearch.setMinimapEnabled(not EtherItemSearch.isMinimapEnabled());
+                EtherItemSearch.setItemsMapEnabled(not EtherItemSearch.isItemsMapEnabled());
                 return
             end
             UIMap[button.toggleKey] = not UIMap[button.toggleKey];
@@ -49,7 +48,10 @@ function UIMovableMiniMap:createChildren()
         end);
         b:initialise();
         b.toggleKey = d[2];
-        b.textColor = UIMap[d[2]] and TOGGLE_COLOR_ON or TOGGLE_COLOR_OFF;
+        if d[2] == "drawItems" then b.tooltip = getTranslate("UI_Map_DrawItems") end;
+        local on = UIMap[d[2]] and true or false;
+        if d[2] == "drawItems" then on = EtherItemSearch.isItemsMapEnabled(); end;
+        b.textColor = on and TOGGLE_COLOR_ON or TOGGLE_COLOR_OFF;
         self:addChild(b);
         table.insert(self.toggleButtons, b);
         bx = bx + 50;
@@ -102,12 +104,7 @@ function UIMovableMiniMap:render()
         for _, b in ipairs(self.toggleButtons) do
             local on = UIMap[b.toggleKey];
             if b.toggleKey == "drawItems" then
-                on = EtherItemSearch.isMinimapEnabled();
-                if b.trackingMode ~= EtherItemSearch.mode then
-                    b.trackingMode = EtherItemSearch.mode;
-                    b.tooltip = getTranslate(b.trackingMode == "furniture" and "UI_Tracking_MapFurniture"
-                        or b.trackingMode == "vehicles" and "UI_Tracking_MapVehicles" or "UI_Map_DrawItems");
-                end
+                on = EtherItemSearch.isItemsMapEnabled();
             end
             b.textColor = on and TOGGLE_COLOR_ON or TOGGLE_COLOR_OFF;
         end

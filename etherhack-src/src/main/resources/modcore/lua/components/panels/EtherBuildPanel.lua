@@ -279,7 +279,7 @@ function EtherBuildPanel:createChildren()
         else
             if not isMultiplayer() then
                 print("[BuildSpawn] multiplayer only (use your own dedicated server)")
-                EtherBuildSpawn.message = getTranslate("UI_FishSpawn_MultiplayerOnly");
+                EtherBuildSpawn.message = getTranslate("UI_Spawn_MultiplayerOnly");
                 return
             end
             EtherBuildSpawn.enterPlacement(self.selEntry or EtherBuildSpawn.catalog[1]);

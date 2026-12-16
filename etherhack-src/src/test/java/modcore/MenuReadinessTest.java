@@ -47,8 +47,6 @@ class MenuReadinessTest {
                 opened = 0
                 function recordProjectUIOpened() opened = opened + 1 end
                 function getProjectLaunchId() return "fixture-build/session" end
-                cancelled = 0
-                EtherWornSpawn = { cancel=function() cancelled = cancelled + 1 end }
                 """);
         lua.execute(source());
         assertEquals(2.0, lua.environment.rawget("registered"));
@@ -63,13 +61,13 @@ class MenuReadinessTest {
                 EtherMain.toggleMenu()
                 """);
         assertEquals(1.0, lua.environment.rawget("opened"));
-        assertEquals(0.0, lua.environment.rawget("cancelled"));
+        assertEquals(Boolean.TRUE, lua.execute("return EtherMain.instance.visible")[0]);
         lua.execute("EtherMain.toggleMenu()");
         assertEquals(1.0, lua.environment.rawget("opened"));
-        assertEquals(1.0, lua.environment.rawget("cancelled"));
+        assertEquals(Boolean.FALSE, lua.execute("return EtherMain.instance.visible")[0]);
         lua.execute("EtherMain.toggleMenu(); EtherMain:close()");
         assertEquals(2.0, lua.environment.rawget("opened"));
-        assertEquals(2.0, lua.environment.rawget("cancelled"));
+        assertEquals(Boolean.FALSE, lua.execute("return EtherMain.instance.visible")[0]);
     }
 
     @Test

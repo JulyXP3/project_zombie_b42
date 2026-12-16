@@ -20,6 +20,16 @@ end
 
 local ITEM_COLOR = { r = 0.75, g = 0.75, b = 0.75, a = 1 };
 
+local function drawTracking(view, c, hits, color, showCount)
+    if hits == nil then return end
+    for _, item in pairs(hits) do
+        local x, y = marker(view, c, item.x, item.y, color);
+        if showCount and x ~= nil and item.count > 1 then
+            view:drawTextCentre(tostring(item.count), x, y + c.size + 2, 0.75, 0.75, 0.75, 1, UIFont.Small);
+        end
+    end
+end
+
 function MapLayers.render(view, c, frame, available)
     if available then
         if UIMap.drawZombies then
@@ -43,20 +53,21 @@ function MapLayers.render(view, c, frame, available)
             marker(view, c, frame.localX, frame.localY, view.localPlayerColor, frame.localName, 1);
         end
     end
-    if EtherItemSearch ~= nil and EtherItemSearch.results ~= nil and EtherItemSearch.isMinimapEnabled() then
-        local items = EtherItemSearch.mode == "items";
-        local showCount = items;
-        -- 载具模式: 地图标记跟随 ESP 载具色, 与物品灰点区分
-        local color = ITEM_COLOR;
-        if not items and EtherItemSearch.mode == "vehicles" and type(getVehicleUIColor) == "function" then
-            local c = getVehicleUIColor();
-            if c ~= nil then color = { r = c:getR(), g = c:getG(), b = c:getB(), a = 1 }; end
+    if EtherItemSearch == nil then return end
+    -- 2026-12-17: 「显示物品」是固定图层, 不再依赖当前追踪页签。
+    if type(EtherItemSearch.isItemsMapEnabled) == "function" and EtherItemSearch.isItemsMapEnabled() then
+        local hits = type(EtherItemSearch.itemsLayerHits) == "function" and EtherItemSearch.itemsLayerHits()
+            or (EtherItemSearch.mode == "items" and EtherItemSearch.results or nil)
+        drawTracking(view, c, hits, ITEM_COLOR, true)
+    end
+    -- 家具/载具追踪层仍由当前页签的「在地图上显示」开关控制。
+    if (EtherItemSearch.mode == "furniture" or EtherItemSearch.mode == "vehicles")
+            and type(EtherItemSearch.isMinimapEnabled) == "function" and EtherItemSearch.isMinimapEnabled() then
+        local color = ITEM_COLOR
+        if EtherItemSearch.mode == "vehicles" and type(getVehicleUIColor) == "function" then
+            local vc = getVehicleUIColor();
+            if vc ~= nil then color = { r = vc:getR(), g = vc:getG(), b = vc:getB(), a = 1 }; end
         end
-        for _, item in pairs(EtherItemSearch.results) do
-            local x, y = marker(view, c, item.x, item.y, color);
-            if showCount and x ~= nil and item.count > 1 then
-                view:drawTextCentre(tostring(item.count), x, y + c.size + 2, 0.75, 0.75, 0.75, 1, UIFont.Small);
-            end
-        end
+        drawTracking(view, c, EtherItemSearch.results, color, false)
     end
 end

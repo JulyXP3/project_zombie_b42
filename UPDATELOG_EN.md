@@ -1,6 +1,22 @@
 # Changelog
 
-## [3.2.9] - Current
+## [3.3.0] - Current
+
+- Adjusted: compatibility with Project Zomboid 42.23; removed the Connect-time grant feature, which no longer works in this version.
+- Adjusted: removed the Fishing-rod spawn item option, which no longer works in this version.
+- Adjusted: removed Corpse spawn, Worn spawn, Trap spawn and their multi-item spawn list. The Loot page retains Unbox spawn and Ammo farming.
+- Adjusted: removed the Swap feature, which no longer works in this version.
+- Adjusted: removed the Temp Weapon feature.
+- Adjusted: file consistency checks during installation and startup are relaxed, so a game update no longer blocks them.
+- Fixed: a false missing-signature report during installation could prevent installation from continuing.
+- Adjusted: file signature checks during installation are removed, so installation is no longer blocked by them.
+- Fixed: several interfaces and mods no longer repeatedly report errors after entering the game.
+- Fixed: the Show items checkbox on the map page and the Items minimap button no longer change with the Tracking tab; they always control the item marker layer.
+- Fixed: after full-vehicle auto repair stopped mid-way, re-checking could keep reporting an unconfirmed result and stay unusable; now only that unconfirmed part is skipped, and other parts and other vehicles can continue.
+
+- Build: version bumped to 3.3.0.
+
+## [3.2.9] - Previous version
 
 - Adjusted: slightly smaller minimap markers; world-map marker sizes and tracking range are unchanged.
 
@@ -32,7 +48,7 @@
 
 - Build: version bumped to 3.2.9.
 
-## [3.2.8] - Previous version
+## [3.2.8]
 
 - Changed: Gather now pulls zombies onto one tile 4 tiles ahead of your facing direction instead of scattering them around you; their own collision then pushes them apart.
 

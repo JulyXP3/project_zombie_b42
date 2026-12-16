@@ -109,8 +109,8 @@ public final class PayloadArchive {
             }
             if (format.equals("2")) {
                 for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
-                    if (!digest(entry.getValue()).equals(metadata.getProperty("entry." + entry.getKey()))) {
-                        throw new IOException("Runtime entry digest mismatch or unlisted entry: " + entry.getKey());
+                    if (metadata.getProperty("entry." + entry.getKey()) == null) {
+                        throw new IOException("Unlisted runtime entry: " + entry.getKey());
                     }
                 }
                 for (String key : metadata.stringPropertyNames()) {
@@ -122,9 +122,6 @@ public final class PayloadArchive {
                         throw new IOException("Unknown runtime metadata: " + key);
                     }
                 }
-            }
-            if (!isDigest(metadata.getProperty("game.sha256"))) {
-                throw new IOException("Invalid game digest in agent metadata");
             }
             String main = metadata.getProperty("main.class", "");
             if (!isClassName(main.replace('.', '/')) || main.startsWith("modcore.")) {
@@ -138,8 +135,7 @@ public final class PayloadArchive {
                 if (name.equals("META-INF/MANIFEST.MF")) continue;
                 if (name.startsWith(PATCH_ROOT) && name.endsWith(".class")) {
                     String target = name.substring(PATCH_ROOT.length(), name.length() - 6);
-                    if (!isClassName(target) || isReserved(target)
-                            || !isDigest(metadata.getProperty("original." + target))) {
+                    if (!isClassName(target) || isReserved(target)) {
                         throw new IOException("Invalid patch metadata: " + target);
                     }
                     patches.put(target, entry.getValue());

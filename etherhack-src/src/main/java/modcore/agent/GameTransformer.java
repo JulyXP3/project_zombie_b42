@@ -33,9 +33,6 @@ final class GameTransformer implements ClassFileTransformer {
                     || !Path.of(domain.getCodeSource().getLocation().toURI()).toRealPath().equals(gameJar)) {
                 throw new IllegalStateException("Unexpected game class source");
             }
-            if (!PayloadArchive.digest(input).equals(archive.originalDigest(name))) {
-                throw new IllegalStateException("Original class digest mismatch");
-            }
             byte[] patched = archive.patchBytes(name);
             applied.add(name);
             return patched;

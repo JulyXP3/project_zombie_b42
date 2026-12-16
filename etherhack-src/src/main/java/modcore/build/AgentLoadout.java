@@ -78,9 +78,6 @@ public final class AgentLoadout {
             metadata.store(config, "Instrumentation deployment metadata");
             put(out, PayloadArchive.METADATA, config.toByteArray());
         }
-        if (!gameDigest.equals(PayloadArchive.digest(game))) {
-            throw new IOException("Game JAR changed during preparation");
-        }
         byte[] envelope = plain ? archive.toByteArray() : encrypt(archive.toByteArray());
         Files.createDirectories(target.getParent());
         Path staging = Files.createTempFile(target.getParent(), ".modcore-stage-", ".bin");

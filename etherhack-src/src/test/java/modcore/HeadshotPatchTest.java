@@ -51,7 +51,6 @@ public class HeadshotPatchTest {
     @BeforeEach
     void setUp() throws Exception {
         previousApi = CoreMain.getInstance().CoreAPI;
-        zombie.core.random.RandStandard.INSTANCE.init();
         api = allocate(CoreAPI.class);
         CoreMain.getInstance().CoreAPI = api;
         player = allocate(TestPlayer.class);
@@ -113,10 +112,10 @@ public class HeadshotPatchTest {
                 player.setCriticalHit(upstreamCrit);
                 target.reaction = null;
                 hit.invoke(manager, weapon, player, target);
-                // b42.22 把暴击掷骰搬进 isCriticalHit(), processHit 不再调用它;
-                // 这里守的是"只爆头不得改动上游暴击结论", 不是"必须在本方法内掷".
-                assertEquals(0, player.critCalls, "the critical roll moved out of processHit in b42.22");
-                assertEquals(upstreamCrit, player.isCriticalHit(), "headshot must not touch the upstream critical decision");
+                // 42.23: processHit 的 SHOT 分支重新为本地射手掷一次暴击 (calculateCritChance)。
+                // 这里守的是"只爆头不得改动暴击结论"：结果必须与这次掷骰的配置概率一致。
+                assertEquals(1, player.critCalls, "b42.23 processHit re-rolls the critical for local shooters");
+                assertEquals(crit, player.isCriticalHit(), "the processHit roll follows the configured chance");
                 boolean headReaction = target.reaction != null && target.reaction.startsWith("ShotHead");
                 assertEquals(headshot, headReaction, "headshot only controls the shot body part");
             }
@@ -386,8 +385,14 @@ public class HeadshotPatchTest {
         boolean grappling;
         int critChance;
         int critCalls;
+        // 42.23: isLocal()/ECS 读取需要组件表, Unsafe 分配的替身没有字段初始化 → 懒建空表。
+        private java.util.HashMap<Class<? extends zombie.characters.ecs.ECSComponent>, zombie.characters.ecs.ECSComponent> ecsMap;
 
         public TestPlayer() { super(null); }
+        @Override public java.util.HashMap<Class<? extends zombie.characters.ecs.ECSComponent>, zombie.characters.ecs.ECSComponent> getECSComponentMap() {
+            if (ecsMap == null) ecsMap = new java.util.HashMap<>();
+            return ecsMap;
+        }
         @Override public String getVariableString(String name) { return reaction; }
         @Override public boolean isDoHandToHandAttack() { return handToHand || super.isDoHandToHandAttack(); }
         @Override public boolean isDoGrapple() { return grappling; }
@@ -402,8 +407,13 @@ public class HeadshotPatchTest {
 
     public static class TestTarget extends IsoGameCharacter {
         String reaction;
+        private java.util.HashMap<Class<? extends zombie.characters.ecs.ECSComponent>, zombie.characters.ecs.ECSComponent> ecsMap;
 
         public TestTarget() { super(null, 0, 0, 0); }
+        @Override public java.util.HashMap<Class<? extends zombie.characters.ecs.ECSComponent>, zombie.characters.ecs.ECSComponent> getECSComponentMap() {
+            if (ecsMap == null) ecsMap = new java.util.HashMap<>();
+            return ecsMap;
+        }
         @Override public void setHitReaction(String reaction) { this.reaction = reaction; }
         @Override public String getHitReaction() { return reaction; }
         @Override public boolean isAnimalRunningToDeathPosition() { return false; }

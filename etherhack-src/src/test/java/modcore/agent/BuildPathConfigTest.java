@@ -19,9 +19,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *       MODCORE_BUILD_GAME_DIR,</li>
  *   <li>compilation uses the external full JDK 25 only, never the game's
  *       jre64 as a fallback,</li>
- *   <li>missing sources, a missing compile dependency, a wrong JDK, a missing
- *       game jre64 and a mismatched projectzomboid.jar are rejected before
- *       Gradle starts,</li>
+ *   <li>missing sources, a missing compile dependency, a wrong JDK and a missing
+ *       game jre64 are rejected before Gradle starts (a compile dependency that
+ *       differs from the game JAR is no longer a blocking check),</li>
  *   <li>invalid input never edits the game directory.</li>
  * </ul>
  */
@@ -135,7 +135,7 @@ class BuildPathConfigTest {
     }
 
     @Test
-    void mismatchedCompileDependencyIsReportedWithoutOverwritingEitherJar() throws Exception {
+    void mismatchedCompileDependencyIsAllowedWithoutOverwritingEitherJar() throws Exception {
         Fixture fixture = fixture("jar mismatch");
         Path library = fixture.source().resolve("lib/projectzomboid.jar");
         Path gameJar = fixture.game().resolve("projectzomboid.jar");
@@ -145,10 +145,7 @@ class BuildPathConfigTest {
 
         Result result = run(fixture, "build.bat", environmentWithJavaHomeFallback(fixture));
 
-        assertNotEquals(0, result.exit(), result.output());
-        assertGradleNotInvoked(fixture.source());
-        assertMessage(result, "a compile dependency that does not match the game must be named",
-                "projectzomboid.jar");
+        assertEquals(0, result.exit(), result.output());
         assertEquals(libraryDigest, digest(library), "the compile dependency must not be overwritten");
         assertEquals(gameDigest, digest(gameJar), "the game JAR must not be overwritten");
     }

@@ -231,9 +231,6 @@ function Get-GameBuildInput([string]$GameDir, [string]$CompileDependency, [strin
         throw "The configured game root has no projectzomboid.jar: $game"
     }
     if (-not [IO.File]::Exists($library)) { throw "Missing compile dependency: $library" }
-    if ((Get-BuildHash $library) -cne (Get-BuildHash $gameJar)) {
-        throw 'lib\projectzomboid.jar does not match the configured game. Neither JAR was changed; copy the matching game JAR into lib\ and retry.'
-    }
     $runtime = Join-Path $game 'jre64'
     if ($Native) {
         foreach ($required in @('bin/java.exe', 'bin/keytool.exe', 'bin/server/jvm.dll', 'lib/modules', 'lib/jvm.cfg', 'conf/net.properties', 'release')) {

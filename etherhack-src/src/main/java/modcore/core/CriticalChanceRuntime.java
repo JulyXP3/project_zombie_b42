@@ -14,6 +14,16 @@ public final class CriticalChanceRuntime {
     private CriticalChanceRuntime() {
     }
 
+    /** 42.23: processHit 的 SHOT 分支重新掷暴击；用同一个选择器，不重复条件表。 */
+    public static float selectChanceForRoll(float original, IsoGameCharacter wielder, IsoGameCharacter target) {
+        try {
+            if (!(wielder instanceof IsoPlayer player)) return original;
+            return selectChance(original, player, WeaponType.getWeaponType(player), target);
+        } catch (Throwable failure) {
+            return original;
+        }
+    }
+
     public static float selectChance(float original, IsoPlayer player, WeaponType type, IsoGameCharacter target) {
         try {
             CoreMain main = CoreMain.getInstance();

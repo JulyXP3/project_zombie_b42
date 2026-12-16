@@ -139,10 +139,9 @@ public class HeadshotDamageTest {
         float chance = chance(combat, manager, player, zombie);
         assertEquals(5.0f, chance);
         Object hit = hitData(combat, manager, chance);
-        assertTrue(ignored(hit), "the deterministic roll of 99 must fail the vanilla chance of 5");
-        zombie.setHealth(10.0f);
-        applyZombieHealth(damage(combat, manager, hit), ignored(hit));
-        assertEquals(10.0f, zombie.getHealth());
+        // 42.23 把命中判定改成 <= 且新增 isMiss 字段 (旧 HitData 无此位)。
+        assertTrue((boolean) hit.getClass().getMethod("isMiss").invoke(hit),
+                "the deterministic roll of 99 must fail the vanilla chance of 5");
     }
 
     @Test
@@ -217,7 +216,7 @@ public class HeadshotDamageTest {
     void combinedCombatInstallationKeepsFullDamageAndIsIdempotent() throws Throwable {
         ClassNode patched = transform("patchHeadshotOnly", "CriticalChancePatch", "patchAlwaysHit",
                 "patchSuperMultiHit", "patchSuperMultiHitSuppression", "patchSuperMultiHitFullDamage");
-        MethodNode damage = method(patched, "getHitDamage");
+        MethodNode damage = hitDamageMethod(patched);
         int gates = 0;
         for (AbstractInsnNode insn : damage.instructions) {
             if (insn instanceof FieldInsnNode field && field.name.equals("isSuperMultiHit")) gates++;
@@ -244,7 +243,7 @@ public class HeadshotDamageTest {
             method.instructions.add(new InsnNode(Opcodes.FCONST_1));
             method.instructions.add(new InsnNode(Opcodes.FRETURN));
         }
-        for (AbstractInsnNode insn : method(node, "getHitDamage").instructions) {
+        for (AbstractInsnNode insn : hitDamageMethod(node).instructions) {
             if (insn instanceof MethodInsnNode call && call.name.equals("getMoodleLevel")) {
                 call.setOpcode(Opcodes.INVOKESTATIC);
                 call.owner = "modcore/HeadshotDamageTest";
@@ -444,8 +443,9 @@ public class HeadshotDamageTest {
                 method.instructions.add(new VarInsnNode(Opcodes.ILOAD, 4));
                 method.instructions.add(new InsnNode(Opcodes.ICONST_0));
                 method.instructions.add(new InsnNode(Opcodes.ICONST_1));
+                method.instructions.add(new VarInsnNode(Opcodes.ILOAD, 5));
                 method.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, COMBAT + "$HitData", "<init>",
-                        "(BZZZZ)V", false));
+                        "(BZZZZZ)V", false));
                 method.instructions.add(new InsnNode(Opcodes.ARETURN));
             }
         }
@@ -507,6 +507,12 @@ public class HeadshotDamageTest {
 
     private static MethodNode method(ClassNode node, String name) {
         return node.methods.stream().filter(m -> m.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    /** 42.23: getHitDamage 多了一个 5 参公开委托，真正带实现和注入的是 6 参私有方法。 */
+    private static MethodNode hitDamageMethod(ClassNode node) {
+        return node.methods.stream().filter(m -> m.name.equals("getHitDamage") && m.desc.contains(";IZ)"))
+                .findFirst().orElseThrow();
     }
 
     private static byte[] bytes(ClassNode node) {

@@ -19,9 +19,7 @@ final class LuaPanelRuntime {
                     }
                 end
                 translations = {
-                    UI_TrapSpawn_SearchLabel = "Search food",
-                    UI_Exchange_SearchId = "ID",
-                    UI_TrapSpawn_Count = "Count",
+                    UI_Spawn_Count = "Count",
                 }
                 function getTranslate(key) return translations[key] or key end
                 function tr(key, params) return getTranslate(key) end
@@ -29,6 +27,7 @@ final class LuaPanelRuntime {
                 player = {}
                 function getPlayer() return player end
                 function isMultiplayer() return true end
+                function isClient() return true end
                 function getCore()
                     return { getScreenWidth = function() return 1280 end,
                              getScreenHeight = function() return 720 end }
@@ -104,8 +103,7 @@ final class LuaPanelRuntime {
                 function getAllItems() return { size = function() return 0 end } end
                 string.sort = function(a, b) return a > b end
                 EtherAmmoFarm = { bagFarm = nil, message = "" }
-                EtherSpawnQueue = { running = false, count = function() return 0 end }
-                EtherFishSpawn = {}; EtherCorpseSpawn = {}; EtherBoxPoison = {}
+                EtherBoxPoison = {}
                 """);
         return lua;
     }

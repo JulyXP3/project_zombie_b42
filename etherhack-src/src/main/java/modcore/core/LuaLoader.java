@@ -14,6 +14,7 @@ import se.krka.kahlua.integration.LuaCaller;
 import se.krka.kahlua.integration.LuaReturn;
 import se.krka.kahlua.vm.KahluaTable;
 import se.krka.kahlua.vm.KahluaThread;
+import se.krka.kahlua.vm.ChunkOrigin;
 import se.krka.kahlua.vm.LuaClosure;
 import zombie.Lua.LuaManager;
 
@@ -228,7 +229,8 @@ public final class LuaLoader {
             }
             LuaCaller caller = targetCaller != null ? targetCaller : LuaManager.caller;
             KahluaThread thread = targetThread != null ? targetThread : LuaManager.thread;
-            LuaClosure closure = LuaCompiler.loadstring(rewriteSymbols(source), key, env);
+            LuaClosure closure = LuaCompiler.loadstring(rewriteSymbols(source), key, env,
+                    new ChunkOrigin(key, key, null));
             LuaReturn ret = caller.protectedCall(thread, closure, new Object[0]);
             if (!ret.isSuccess()) {
                 throw new IllegalStateException(ret.getErrorString() + "\n" + ret.getLuaStackTrace(), ret.getJavaException());

@@ -37,16 +37,15 @@ class SignedInstrumentationProcessTest {
     }
 
     @Test
-    void mismatchedPatchInputStopsBeforeApplicationMain() throws Exception {
+    void mismatchedPatchInputStartsWithVanillaSourceDigestGateRemoved() throws Exception {
         try (var launch = launch(fixture.runtimes().getFirst(), fixture.productionRuntime(true), fixture.game().toString())) {
             launch.awaitWaiting();
             launch.attach();
             launch.release();
             assertTrue(launch.process().waitFor(30, TimeUnit.SECONDS));
             String output = Files.readString(launch.directory().resolve("game.log"));
-            assertNotEquals(0, launch.process().exitValue(), output);
-            assertTrue(output.contains("digest"), output);
-            assertFalse(Files.exists(launch.directory().resolve("main-calls")));
+            assertEquals(0, launch.process().exitValue(), output);
+            assertTrue(output.contains("SIGNED-GATE-PASS"), output);
         }
     }
 

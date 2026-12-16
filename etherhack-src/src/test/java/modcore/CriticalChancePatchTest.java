@@ -54,7 +54,6 @@ class CriticalChancePatchTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();
         previousApi = CoreMain.getInstance().CoreAPI;
         api = allocate(CoreAPI.class);
         CoreMain.getInstance().CoreAPI = api;
@@ -212,9 +211,10 @@ class CriticalChancePatchTest {
     @Test
     void shapeDriftIsRejectedBeforeChangingTheInput() throws Exception {
         ClassNode drifted = readCombat();
+        int randCalls = 0;
         for (AbstractInsnNode insn : critical(drifted).instructions) {
             if (insn instanceof MethodInsnNode call && call.owner.equals("zombie/core/random/Rand")
-                    && call.name.equals("Next") && call.desc.equals("(I)I")) {
+                    && call.name.equals("Next") && call.desc.equals("(I)I") && ++randCalls == 2) {
                 AbstractInsnNode bound = insn.getPrevious();
                 while (bound.getOpcode() < 0) bound = bound.getPrevious();
                 ((IntInsnNode) bound).operand = 99;

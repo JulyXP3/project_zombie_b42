@@ -31,20 +31,14 @@ local etherModules = {
     "modcore/lua/components/ui/UIHealth.lua",
     "modcore/lua/components/ui/UIItemTables.lua",
     "modcore/lua/components/ui/EtherItemSearch.lua",
-    "modcore/lua/components/ui/EtherTrapPOC.lua",
-    "modcore/lua/components/ui/EtherFishSpawn.lua",
     "modcore/lua/components/ui/EtherRadioXp.lua",
-    "modcore/lua/components/ui/EtherCorpseSpawn.lua",
     "modcore/lua/components/ui/ZombieLure.lua",
     "modcore/lua/components/ui/EtherPerfectFish.lua",
     "modcore/lua/components/ui/EtherAutoFishingNet.lua",
     "modcore/lua/components/ui/EtherFishRadar.lua",
-    "modcore/lua/components/ui/EtherSpawnQueue.lua",
     "modcore/lua/components/ui/EtherBoxPoison.lua",
-    "modcore/lua/components/ui/EtherWornSpawn.lua",
     "modcore/lua/components/ui/EtherBuildSpawn.lua",
     "modcore/lua/components/ui/BuildCatalogCustom.lua",
-    "modcore/lua/components/ui/EtherExchange.lua",
     "modcore/lua/components/ui/EtherAmmoFarm.lua",
     "modcore/lua/components/ui/MapActions.lua",
     "modcore/lua/components/ui/MapViewport.lua",
@@ -60,14 +54,11 @@ local etherModules = {
     "modcore/lua/components/ui/GeneratorMaintenance.lua",
     "modcore/lua/components/ui/FoodRecovery.lua",
     "modcore/lua/components/panels/EtherCharacterPanel.lua",
-    "modcore/lua/components/ui/EtherTempWeapon.lua",
     "modcore/lua/components/panels/EtherCombatPanel.lua",
     "modcore/lua/components/panels/EtherItemCreator.lua",
     "modcore/lua/components/ui/EtherWatchlist.lua",
     "modcore/lua/components/ui/EtherWatchlistPopup.lua",
     "modcore/lua/components/panels/EtherRadarPanel.lua",
-    "modcore/lua/components/panels/EtherTrapSpawn.lua",
-    "modcore/lua/components/panels/EtherExchangePanel.lua",
     "modcore/lua/components/panels/EtherFunPanel.lua",
     "modcore/lua/components/panels/EtherPlayerEditor.lua",
     "modcore/lua/components/panels/EtherVisualsPanel.lua",
@@ -139,19 +130,12 @@ local function stopMainPanelPosWatch()
     EtherMain.doSavePos();
 end
 
-local function cancelWornSpawn()
-    if EtherWornSpawn ~= nil then
-        EtherWornSpawn.cancel();
-    end
-end
-
 --*********************************************************
 --* Закрытие окна по нажатию кнопки UI
 --* 主菜单收起时联动收起子面板 (按键绑定等): 否则菜单键切换主面板后,
 --* 子面板悬空在游戏画面上, 主次结构断裂 (实测反馈)
 --*********************************************************
 function EtherMain:close()
-    cancelWornSpawn();
     stopMainPanelPosWatch();
 	EtherMain.instance:setVisible(false);
     EtherMain.instance:removeFromUIManager();
@@ -175,13 +159,10 @@ function EtherMain:createChildren()
     self.buttonsPanel:addButton("modcore/media/ui/info.png", "UI_Nav_Info", EtherInfoPanel);
     -- 「生存」(原「角色」): 战斗功能拆出后仅剩生存向作弊, 名称随之更贴切
     self.buttonsPanel:addButton("modcore/media/ui/character.png", "UI_Nav_Character", EtherCharacterPanel);
-    -- 「战斗」: 战斗强化(自角色页迁入) + 超级群攻 + 临时武器
+    -- 「战斗」: 战斗强化(自角色页迁入) + 超级群攻
     self.buttonsPanel:addButton("modcore/media/ui/combat.png", "UI_Nav_Combat", EtherCombatPanel);
     self.buttonsPanel:addButton("modcore/media/ui/itemCreator.png", "UI_Nav_Items", EtherItemCreator);
     self.buttonsPanel:addButton("modcore/media/ui/radar.png", "UI_Nav_Radar", EtherRadarPanel);
-    self.buttonsPanel:addButton("modcore/media/ui/trap.png", "UI_Nav_Traps", EtherTrapSpawn);
-    -- 「等价交换」: 任意物品生成 (红队链), 位于「陷阱」之后 (同为物品生成类)
-    self.buttonsPanel:addButton("modcore/media/ui/exchange.png", "UI_Nav_Exchange", EtherExchangePanel);
     self.buttonsPanel:addButton("modcore/media/ui/playerEditor.png", "UI_Nav_Player", EtherPlayerEditor);
     self.buttonsPanel:addButton("modcore/media/ui/visuals.png", "UI_Nav_Visuals", EtherVisualsPanel);
     self.buttonsPanel:addButton("modcore/media/ui/teleport.png", "UI_Nav_Teleport", EtherMapPanel);
@@ -256,7 +237,6 @@ function EtherMain.toggleMenu()
     -- Если панель уже существует, переключаем видимость (состояние вкладок/прокрутки сохраняется)
     if EtherMain.instance ~= nil then
         if EtherMain.instance:getIsVisible() then
-            cancelWornSpawn();
             stopMainPanelPosWatch();
             EtherMain.instance:setVisible(false);
             EtherMain.instance:removeFromUIManager();

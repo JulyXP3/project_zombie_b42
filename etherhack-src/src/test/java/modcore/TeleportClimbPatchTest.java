@@ -66,7 +66,6 @@ class TeleportClimbPatchTest {
 
     @Test
     void transformedMethodsExecuteWithTheActualReceiverAndDoNotLeaveBadFrames() throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();
         patch();
         ClassNode originalState = cache().get("zombie/characters/NetworkCharacterAI");
         org.objectweb.asm.ClassWriter writer = new org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_FRAMES);

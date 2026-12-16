@@ -2,9 +2,9 @@
 
 A community-maintained build of [EtherHack 3.1.0 (B42)](https://github.com/dei0/EtherHack) for Project Zomboid Build 42.
 
-The main additions over the original mod are **Farming / Map teleport + vehicle teleport / Vehicle navigation mode (auto-drive along the road network) / full-vehicle auto-repair / free building / Reveal Map / True Night Vision / Combat enhancements + Temp Weapon / Item spawning (Item Spawn / Corpse spawn / Unbox spawn / Worn spawn) / ESP / Item Radar + Minimap Markers / Movement presets / One-click recovery**, plus several fixes and robustness improvements for the B42 client Lua environment (Kahlua). See the "Feature Overview" below for the full list.
+The main additions over the original mod are **Farming / Map teleport + vehicle teleport / Vehicle navigation mode (auto-drive along the road network) / full-vehicle auto-repair / free building / Reveal Map / True Night Vision / Combat enhancements / Item spawning (Unbox spawn) and ammo farming / ESP / Item Radar + Minimap Markers / Movement presets / One-click recovery**, plus several fixes and robustness improvements for the B42 client Lua environment (Kahlua). See the "Feature Overview" below for the full list.
 
-> Current version: **3.2.9-B42** (for Project Zomboid **42.22.2**).
+> Current version: **3.3.0-B42** (for Project Zomboid **42.23.0**).
 
 > **Important:** **Any form of commercial use is prohibited** (including selling and paywalled downloads), and forks/modifications **must credit the original authors**. See the License section at the end for details.
 
@@ -29,8 +29,6 @@ UI: cyberpunk-style icon+label nav tiles, instant CN/EN/RU language switching, t
 ### Combat
 
 - **Combat enhancements**: attack-speed multiplier (1–2.5) / attack-range bonus (0–4) / One-Shot Kill / 90% Critical Chance (your ordinary weapon attacks against zombies; shoves, unarmed attacks and special weapon rules are excluded) / Headshot only for firearms (headshot damage bonus; your shots against zombies do not randomly deal no damage after hitting, without also enabling Never miss; armor, obstructions and range still apply) / firearms never miss (ignores environment) / Group-Hit / No jamming / Shoot through closed windows (in vehicle) (with a firearm in hand, hit zombies outside while seated even with the window fully shut; melee and shoving are unaffected)
-- **Super Group-Hit**: per-swing hit cap 10–20 (hits every enemy around you; the vanilla damage falloff across targets is removed, so every zombie takes full damage — combine with 90% Critical Chance / One-Shot Kill)
-- **Temp Weapon**: locally spawn a firearm and swap it into your hands (searchable full firearm list + swap/restore)
 
 ### Items (SP)
 
@@ -43,14 +41,6 @@ UI: cyberpunk-style icon+label nav tiles, instant CN/EN/RU language switching, t
 - **Vehicles**: one row per model from the base game and loaded mods; the tracking status shows the loaded vehicle count and nearest distance. Paint jobs of the same model are tracked together; burnt and smashed wrecks are not listed. Lists, floors and both display toggles work the same way as in Items mode, in single-player and multiplayer alike.
 - Only one mode is shown at a time. Toggle map markers and world lines independently; the minimap's **Track** button controls map markers for the current mode.
 - **Layout and help**: search at the top, results in the middle, and mode buttons and other controls at the bottom. Open **Help** for explanations grouped by feature and the full status. **Back to list** keeps the selection and scroll position. The footer shows live status without repeating the help text.
-
-### Traps
-
-- **Food spawn**: stand next to a placed trap, search and select a food item, then spawn; name, ID and count share one row, with repeated spawning by count.
-
-### Swap
-
-- Trade a **clothing/bag** item from your inventory for a chosen target item (the target list is searchable by name/ID, the sacrifice list has a refresh button; one item per swap)
 
 ### Player
 
@@ -71,10 +61,9 @@ UI: cyberpunk-style icon+label nav tiles, instant CN/EN/RU language switching, t
 ### Loot
 
 - **Ammo farming**: nested-bag magazine farm (multiplayer only; hold an empty magazine-fed firearm and place a loaded matching magazine inside an unequipped bag/toolbox in your main inventory)
-- **Item Spawn (MP)**: with a fishing rod equipped, spawn any listed item into your inventory (~5-8s; a failed spawn leaves a log entry on the server; multiplayer only)
-- **Corpse spawn**: spawn a corpse at your feet carrying the chosen items and loot it (multiplayer only; **it leaves a log entry on the server - use with caution**)
 - **Unbox spawn**: keep a carrier (jar box / log stack x2-x4 / firewood bundle) in your backpack, pick a target and count, then spawn; craft the matching unpack recipe once to release any listed items (multiplayer only)
-- **Multi-item list**: fishing-rod and corpse spawn accept several ticked items at once - add them to a list, adjust quantities, then spawn (fishing produces one of each item; unbox spawn stays single-item; multiplayer only)
+
+> The fishing-rod spawn, corpse spawn, worn spawn, trap spawn and Swap entries disabled by 42.23 have been removed. Single-player item creation remains on the Items (SP) page.
 
 ### Build
 
@@ -106,7 +95,7 @@ UI: cyberpunk-style icon+label nav tiles, instant CN/EN/RU language switching, t
 
 ### Other
 
-- Unlock debug privileges (SP) / Connect-time grant (multiplayer God mode + Invisible; arm before joining, changes need a reconnect) / Server sync protection (stops the server from rolling back stats & skills) / admin menu and admin-privilege attempt / debug menu (main) · game debug menu · vehicle mechanics menu · medical menu / grant all materials of the selected recipe / block the default logger / block files mentioning cheats / block files with suspicious words
+- Unlock debug privileges (SP) / Server sync protection (stops the server from rolling back stats & skills) / admin menu and admin-privilege attempt / debug menu (main) · game debug menu · vehicle mechanics menu · medical menu / grant all materials of the selected recipe / block the default logger / block files mentioning cheats / block files with suspicious words
 
 ### Settings
 
@@ -129,7 +118,7 @@ Build requirements: a **full Windows x64 JDK 25**, **PowerShell 7 (`pwsh` availa
 1. Copy the target game's `projectzomboid.jar` into `etherhack-src/lib/`, keeping the original name. Do not modify the game's original file.
 2. Open `etherhack-src/build-fast.bat` in a text editor and fill in `BUILD_JAVA_HOME` (JDK root) and `BUILD_GAME_DIR` (game root) at the top.
 3. Run `etherhack-src/build-fast.bat`. (Run `build.bat` if you need the full build, but it takes about 5-10 minutes.)
-4. Take `modcore-3.2.9-B42.jar` from `etherhack-src/build/`, and copy it together with `etherhack-src/install.bat` and `etherhack-src/uninstall.bat` into the game root folder.
+4. Take `modcore-3.3.0-B42.jar` from `etherhack-src/build/`, and copy it together with `etherhack-src/install.bat` and `etherhack-src/uninstall.bat` into the game root folder.
 5. Run `install.bat` and wait until it finishes.
 
 ## Launch (two ways)
@@ -164,7 +153,7 @@ set "BUILD_GAME_DIR=E:\Steam\steamapps\common\ProjectZomboid"
 
 Then run `etherhack-src/build.bat` (full tests and packaging), or `etherhack-src/build-fast.bat` (compilation and packaging only). Both check that the configured game JAR matches `lib/projectzomboid.jar`; the fast entry does not require a copied game runtime.
 
-The output JAR is `etherhack-src/build/modcore-3.2.9-B42.jar`. The full entry manages its test copy under `temp/native-runtime-build/`: missing copies/files are rebuilt, and a changed game runtime selects a new copy. Unknown content, changed ownership records, redirected paths or concurrent builds are refused rather than removed automatically. Keep other tools and evidence in `temp/`; there is no need to empty the whole directory.
+The output JAR is `etherhack-src/build/modcore-3.3.0-B42.jar`. The full entry manages its test copy under `temp/native-runtime-build/`: missing copies/files are rebuilt, and a changed game runtime selects a new copy. Unknown content, changed ownership records, redirected paths or concurrent builds are refused rather than removed automatically. Keep other tools and evidence in `temp/`; there is no need to empty the whole directory.
 
 Automation can override the top configuration with `MODCORE_BUILD_JAVA_HOME` and `MODCORE_BUILD_GAME_DIR`; a positional game path takes precedence, and `PZ_GAME_DIR` remains supported. An invalid explicit configuration does not fall back to system Java. Set `MODCORE_NO_PAUSE=1` to disable the final pause. `build.bat --fast` still skips only some tests, so its output is also not fully verified.
 
@@ -174,7 +163,7 @@ Full acceptance requires zero failed, errored or skipped tests; `gradlew.bat jar
 
 | Path | Description |
 |---|---|
-| `etherhack-src/build/modcore-3.2.9-B42.jar` | 3.2.9 artifact (for 42.22.2): movement presets, six-state recovery, and Unbox spawn item and rope returns confirmed in game; auto-repair accepted in-game (other features per their docs) |
+| `etherhack-src/build/modcore-3.3.0-B42.jar` | 3.3.0 artifact (for 42.23.0): movement presets, six-state recovery, and Unbox spawn item and rope returns confirmed in game; auto-repair accepted in-game (other features per their docs) |
 | `etherhack-src/` | Full source (Gradle project, includes `build.bat` / `install.bat` / `uninstall.bat`) |
 | `tests/` | Lua smoke tests + Kahlua compatibility checker |
 | `analysis/` | Reverse-engineering evidence and design docs (`analysis/**/*.md` is tracked; decompiled sources stay local only) |
